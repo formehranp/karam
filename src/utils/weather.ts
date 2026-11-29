@@ -1,10 +1,27 @@
-import { toPersianDigits } from './jalali';
+import {
+  toPersianDigits,
+  gregorianToJalali,
+  getJalaliDayOfWeek,
+  PERSIAN_WEEK_DAYS,
+  JALALI_MONTH_NAMES,
+} from './jalali';
 
 export interface CityCoordinates {
   id: string;
   name: string;
   lat: number;
   lon: number;
+}
+
+export interface DailyForecastItem {
+  dateISO: string;
+  dayLabel: string;
+  dateShortFa: string;
+  tempMax: number;
+  tempMin: number;
+  tempMaxFa: string;
+  tempMinFa: string;
+  weatherCode: number;
 }
 
 export interface WeatherData {
@@ -15,6 +32,7 @@ export interface WeatherData {
   categoryLabel: string;
   cityName: string;
   humidity?: number;
+  forecast?: DailyForecastItem[];
   updatedAt: number;
 }
 
@@ -73,40 +91,132 @@ export function classifyTemperature(temp: number): {
 }
 
 const CACHE_TTL_MS = 20 * 60 * 1000; // 20 minutes cache
+const FETCH_TIMEOUT_MS = 5000; // 5 seconds timeout
+
+const isChromeStorageReady = (): boolean =>
+  typeof chrome !== 'undefined' && Boolean(chrome.storage?.local);
+
+async function readWeatherCache(cacheKey: string): Promise<WeatherData | null> {
+  if (isChromeStorageReady()) {
+    return new Promise((resolve) => {
+      try {
+        chrome.storage.local.get([cacheKey], (result) => {
+          if (chrome.runtime.lastError) {
+            resolve(null);
+            return;
+          }
+          const val = result[cacheKey];
+          resolve(val && typeof val === 'object' ? (val as WeatherData) : null);
+        });
+      } catch {
+        resolve(null);
+      }
+    });
+  }
+
+  try {
+    const raw = window.localStorage.getItem(cacheKey);
+    return raw ? (JSON.parse(raw) as WeatherData) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeWeatherCache(cacheKey: string, data: WeatherData): Promise<void> {
+  if (isChromeStorageReady()) {
+    return new Promise((resolve) => {
+      try {
+        chrome.storage.local.set({ [cacheKey]: data }, () => resolve());
+      } catch {
+        resolve();
+      }
+    });
+  }
+
+  try {
+    window.localStorage.setItem(cacheKey, JSON.stringify(data));
+  } catch {
+    // Ignore storage quota error
+  }
+}
 
 /**
  * Fetch current weather from Open-Meteo for a given city ID.
- * Caches in localStorage for 20 minutes.
+ * Uses a 5s AbortController timeout and caches in chrome.storage.local (with localStorage fallback).
+ * Returns null when offline and no cached data exists.
  */
 export async function fetchCityWeather(cityId = 'tehran'): Promise<WeatherData | null> {
   const city = getCityById(cityId);
   const cacheKey = `karam_weather_${city.id}`;
 
-  // 1. Try reading valid cache
-  try {
-    const cached = localStorage.getItem(cacheKey);
-    if (cached) {
-      const parsed: WeatherData = JSON.parse(cached);
-      if (Date.now() - parsed.updatedAt < CACHE_TTL_MS) {
-        return parsed;
-      }
-    }
-  } catch {
-    // Ignore cache error
+  // 1. Try reading fresh cache (require forecast array so older cache refreshes cleanly)
+  const cached = await readWeatherCache(cacheKey);
+  if (cached && cached.forecast?.length && Date.now() - cached.updatedAt < CACHE_TTL_MS) {
+    return cached;
   }
 
-  // 2. Fetch fresh data from Open-Meteo API (free, CORS-enabled, reliable)
+  // 2. Fetch fresh data with 5-second timeout
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+
   try {
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${city.lat}&longitude=${city.lon}&current=temperature_2m,relative_humidity_2m,weather_code,is_day&timezone=auto`;
-    const res = await fetch(url);
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${city.lat}&longitude=${city.lon}&current=temperature_2m,relative_humidity_2m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days=7&timezone=auto`;
+    const res = await fetch(url, { signal: controller.signal });
+    clearTimeout(timeoutId);
+
     if (!res.ok) throw new Error(`Weather fetch failed: ${res.status}`);
 
     const data = await res.json();
-    const tempRaw = data.current?.temperature_2m ?? 18;
+    const tempRaw = data?.current?.temperature_2m;
+    if (typeof tempRaw !== 'number' || !Number.isFinite(tempRaw)) {
+      throw new Error('Invalid temperature value in weather response');
+    }
+
     const temp = Math.round(tempRaw);
     const humidity = data.current?.relative_humidity_2m;
     const weatherCode = data.current?.weather_code ?? 0;
     const { category, categoryLabel } = classifyTemperature(temp);
+
+    // Parse 7-day daily forecast
+    const dailyTimes: unknown[] = Array.isArray(data?.daily?.time) ? data.daily.time : [];
+    const dailyMax: unknown[] = Array.isArray(data?.daily?.temperature_2m_max)
+      ? data.daily.temperature_2m_max
+      : [];
+    const dailyMin: unknown[] = Array.isArray(data?.daily?.temperature_2m_min)
+      ? data.daily.temperature_2m_min
+      : [];
+    const dailyCodes: unknown[] = Array.isArray(data?.daily?.weather_code)
+      ? data.daily.weather_code
+      : [];
+
+    const forecast: DailyForecastItem[] = [];
+    for (let i = 0; i < Math.min(dailyTimes.length, 7); i++) {
+      const dateISO = typeof dailyTimes[i] === 'string' ? (dailyTimes[i] as string) : '';
+      const maxVal = typeof dailyMax[i] === 'number' ? Math.round(dailyMax[i] as number) : temp;
+      const minVal = typeof dailyMin[i] === 'number' ? Math.round(dailyMin[i] as number) : temp;
+      const codeVal = typeof dailyCodes[i] === 'number' ? (dailyCodes[i] as number) : 0;
+
+      let dayLabel = `روز ${toPersianDigits(i + 1)}`;
+      let dateShortFa = '';
+      const parts = dateISO.split('-').map((p) => parseInt(p, 10));
+      if (parts.length === 3 && parts.every((n) => !Number.isNaN(n))) {
+        const jalali = gregorianToJalali(parts[0], parts[1], parts[2]);
+        const dow = getJalaliDayOfWeek(jalali.year, jalali.month, jalali.day);
+        dayLabel = i === 0 ? 'امروز' : PERSIAN_WEEK_DAYS[dow];
+        dateShortFa = `${toPersianDigits(jalali.day)} ${JALALI_MONTH_NAMES[jalali.month - 1]}`;
+      }
+
+      forecast.push({
+        dateISO,
+        dayLabel,
+        dateShortFa,
+        tempMax: maxVal,
+        tempMin: minVal,
+        tempMaxFa: toPersianDigits(maxVal),
+        tempMinFa: toPersianDigits(minVal),
+        weatherCode: codeVal,
+      });
+    }
 
     const result: WeatherData = {
       temperature: temp,
@@ -116,35 +226,15 @@ export async function fetchCityWeather(cityId = 'tehran'): Promise<WeatherData |
       categoryLabel,
       cityName: city.name,
       humidity,
+      forecast,
       updatedAt: Date.now(),
     };
 
-    try {
-      localStorage.setItem(cacheKey, JSON.stringify(result));
-    } catch {
-      // Ignore storage quota error
-    }
-
+    await writeWeatherCache(cacheKey, result);
     return result;
-  } catch (err) {
-    // 3. If offline, fallback to expired cache if exists
-    try {
-      const cached = localStorage.getItem(cacheKey);
-      if (cached) return JSON.parse(cached);
-    } catch {
-      // Ignore
-    }
-
-    // 4. Default graceful fallback for offline initial state
-    const { category, categoryLabel } = classifyTemperature(18);
-    return {
-      temperature: 18,
-      temperatureFa: toPersianDigits(18),
-      weatherCode: 1,
-      category,
-      categoryLabel,
-      cityName: city.name,
-      updatedAt: Date.now(),
-    };
+  } catch {
+    clearTimeout(timeoutId);
+    // 3. If offline or timed out, return stale cache if available, otherwise null
+    return cached ?? null;
   }
 }

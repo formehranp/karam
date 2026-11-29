@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from 'react';
-import { Settings, Moon, Sun, Monitor, Calendar, CheckSquare } from 'lucide-react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { Settings, Moon, Sun, Monitor, Calendar } from 'lucide-react';
 import { getIranTimeInfo, IranTimeInfo } from '../utils/iranTime';
 import { formatJalaliDateText, getTodayJalali } from '../utils/jalali';
 import { UserSettings } from '../types';
 import { WeatherWidget } from './WeatherWidget';
+import { KaramLogo } from './KaramLogo';
 
 interface ClockHeaderProps {
   settings: UserSettings;
@@ -12,121 +13,111 @@ interface ClockHeaderProps {
   onOpenCalendar: () => void;
 }
 
+interface LiveClockProps {
+  clockFormat24: boolean;
+  showSeconds: boolean;
+  userName: string;
+}
+
+const LiveClock: React.FC<LiveClockProps> = React.memo(
+  ({ clockFormat24, showSeconds, userName }) => {
+    const [timeInfo, setTimeInfo] = useState<IranTimeInfo>(() =>
+      getIranTimeInfo(clockFormat24, showSeconds, userName)
+    );
+
+    // 1s tick when showSeconds is active; 15s interval when showSeconds is disabled
+    useEffect(() => {
+      const updateTime = () => {
+        setTimeInfo(getIranTimeInfo(clockFormat24, showSeconds, userName));
+      };
+
+      updateTime();
+      const intervalMs = showSeconds ? 1000 : 15000;
+      const interval = setInterval(updateTime, intervalMs);
+
+      const handleVisibility = () => {
+        if (document.visibilityState === 'visible') {
+          updateTime();
+        }
+      };
+
+      document.addEventListener('visibilitychange', handleVisibility);
+
+      return () => {
+        clearInterval(interval);
+        document.removeEventListener('visibilitychange', handleVisibility);
+      };
+    }, [clockFormat24, showSeconds, userName]);
+
+    // Recompute Jalali date string only when the Tehran calendar date actually changes
+    const jalaliDateText = useMemo(() => {
+      return formatJalaliDateText(getTodayJalali(), true);
+    }, [timeInfo.gregorianDateString]);
+
+    return (
+      <div className="order-3 w-full md:order-2 md:w-auto flex flex-col items-center justify-center text-center">
+        <div className="flex items-baseline gap-2 select-all">
+          <span className="text-3xl md:text-4xl font-black tracking-tight text-m3-on-surface font-sans tabular-nums drop-shadow-xs">
+            {timeInfo.timeString}
+          </span>
+          {timeInfo.periodText && (
+            <span className="text-xs font-bold text-m3-primary px-2 py-0.5 rounded-lg bg-m3-primary-container">
+              {timeInfo.periodText}
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5 mt-1 text-xs text-m3-on-surface-variant">
+          <span className="font-bold text-m3-on-surface">{timeInfo.greeting}</span>
+          <span className="opacity-40">•</span>
+          <span className="font-medium text-m3-on-surface">{jalaliDateText}</span>
+        </div>
+
+        <div className="text-[11px] text-m3-on-surface-variant/70 mt-0.5" dir="ltr">
+          {timeInfo.gregorianDateString}
+        </div>
+      </div>
+    );
+  }
+);
+
+LiveClock.displayName = 'LiveClock';
+
 export const ClockHeader: React.FC<ClockHeaderProps> = ({
   settings,
   onOpenSettings,
   onToggleTheme,
   onOpenCalendar,
 }) => {
-  const [timeInfo, setTimeInfo] = useState<IranTimeInfo>(() =>
-    getIranTimeInfo(settings.clockFormat24, settings.showSeconds, settings.userName)
-  );
-
-  useEffect(() => {
-    setTimeInfo(
-      getIranTimeInfo(settings.clockFormat24, settings.showSeconds, settings.userName)
-    );
-
-    const timer = setInterval(() => {
-      setTimeInfo(
-        getIranTimeInfo(settings.clockFormat24, settings.showSeconds, settings.userName)
-      );
-    }, 1000);
-
-    return () => clearInterval(timer);
-  }, [settings.clockFormat24, settings.showSeconds, settings.userName]);
-
-  const todayJalali = getTodayJalali();
-  const jalaliDateText = formatJalaliDateText(todayJalali, true);
-
   const getThemeIcon = () => {
-    if (settings.themeMode === 'light') return <Sun className="w-5 h-5 text-amber-500" />;
-    if (settings.themeMode === 'dark') return <Moon className="w-5 h-5 text-m3-primary" />;
-    return <Monitor className="w-5 h-5 text-m3-primary" />;
+    if (settings.themeMode === 'light') return <Sun className="w-4 h-4 md:w-5 md:h-5 text-amber-500" />;
+    if (settings.themeMode === 'dark') return <Moon className="w-4 h-4 md:w-5 md:h-5 text-m3-primary" />;
+    return <Monitor className="w-4 h-4 md:w-5 md:h-5 text-m3-primary" />;
   };
 
   return (
     <header className="w-full py-3 px-2">
-      {/* Unified Single Row: Logo on Right, Clock & Date in Center, Action Buttons on Left */}
-      <div className="flex flex-col md:flex-row items-center justify-between gap-3 w-full">
+      {/* Unified Responsive Row: Renders WeatherWidget & controls ONCE in DOM */}
+      <div className="flex flex-wrap md:flex-nowrap items-center justify-between gap-y-3 gap-x-2 w-full">
         {/* RIGHT SIDE (Start in RTL): Logo «کارام» */}
-        <div className="flex items-center gap-2.5 select-none w-full md:w-auto justify-between md:justify-start">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-2xl bg-m3-primary text-m3-on-primary flex items-center justify-center shadow-xs">
-              <CheckSquare className="w-5 h-5 stroke-[2.5]" />
-            </div>
-            <div className="flex flex-col">
-              <span className="text-xl font-black tracking-tight text-m3-primary leading-tight">
-                کارام
-              </span>
-              <span className="text-[10px] font-medium text-m3-on-surface-variant/80 -mt-0.5">
-                دستیار کارهای روزانه
-              </span>
-            </div>
+        <div className="order-1 flex items-center gap-2.5 select-none">
+          <div className="w-10 h-10 rounded-full bg-m3-primary text-m3-on-primary flex items-center justify-center shadow-xs p-2.5">
+            <KaramLogo className="w-4 h-4" />
           </div>
-
-          {/* Small Screen Buttons (on mobile) */}
-          <div className="flex md:hidden items-center gap-1.5">
-            {settings.showWeather !== false && (
-              <WeatherWidget
-                cityId={settings.city || 'tehran'}
-                onOpenSettings={onOpenSettings}
-              />
-            )}
-            <button
-              onClick={onOpenCalendar}
-              className="p-2 rounded-full bg-m3-surface-container text-m3-primary transition-colors"
-              title="تقویم"
-            >
-              <Calendar className="w-4 h-4" />
-            </button>
-            <button
-              onClick={onToggleTheme}
-              className="p-2 rounded-full bg-m3-surface-container text-m3-on-surface transition-colors"
-              title="تم"
-            >
-              {getThemeIcon()}
-            </button>
-            <button
-              onClick={onOpenSettings}
-              className="p-2 rounded-full bg-m3-surface-container text-m3-on-surface transition-colors"
-              title="تنظیمات"
-            >
-              <Settings className="w-4 h-4" />
-            </button>
-          </div>
+          <span className="text-xl font-black tracking-tight text-m3-primary leading-tight">
+            کارام
+          </span>
         </div>
 
-        {/* CENTER: Clock (30% smaller) + Greeting & Dates Directly Underneath */}
-        <div className="flex flex-col items-center justify-center text-center">
-          {/* Clock: 30% smaller (text-3xl md:text-4xl) */}
-          <div className="flex items-baseline gap-2 select-all">
-            <span className="text-3xl md:text-4xl font-black tracking-tight text-m3-on-surface font-sans drop-shadow-xs">
-              {timeInfo.timeString}
-            </span>
-            {timeInfo.periodText && (
-              <span className="text-xs font-bold text-m3-primary px-2 py-0.5 rounded-lg bg-m3-primary-container">
-                {timeInfo.periodText}
-              </span>
-            )}
-          </div>
+        {/* CENTER: Isolated LiveClock so ticking does not re-render WeatherWidget or header */}
+        <LiveClock
+          clockFormat24={settings.clockFormat24}
+          showSeconds={settings.showSeconds}
+          userName={settings.userName}
+        />
 
-          {/* Greeting & Jalali Date Directly Under Clock */}
-          <div className="flex items-center gap-1.5 mt-1 text-xs text-m3-on-surface-variant">
-            <span className="font-bold text-m3-on-surface">{timeInfo.greeting}</span>
-            <span className="opacity-40">•</span>
-            <span className="font-medium text-m3-on-surface">{jalaliDateText}</span>
-          </div>
-
-          {/* Gregorian Date Underneath Jalali Date */}
-          <div className="text-[11px] text-m3-on-surface-variant/70 mt-0.5" dir="ltr">
-            {timeInfo.gregorianDateString}
-          </div>
-        </div>
-
-        {/* LEFT SIDE (End in RTL): Desktop Action Buttons (Weather, Calendar, Theme, Settings) */}
-        <div className="hidden md:flex items-center gap-2">
-          {/* Weather Widget */}
+        {/* LEFT SIDE (End in RTL): Single Action Buttons Cluster */}
+        <div className="order-2 md:order-3 flex items-center gap-1.5 md:gap-2">
           {settings.showWeather !== false && (
             <WeatherWidget
               cityId={settings.city || 'tehran'}
@@ -134,34 +125,31 @@ export const ClockHeader: React.FC<ClockHeaderProps> = ({
             />
           )}
 
-          {/* Calendar Pop-up Trigger Button */}
           <button
             onClick={onOpenCalendar}
-            className="p-2.5 rounded-full bg-m3-surface-container hover:bg-m3-surface-container-high text-m3-primary transition-all duration-200 m3-state-layer shadow-xs"
+            className="p-2 md:p-2.5 rounded-full bg-m3-surface-container hover:bg-m3-surface-container-high text-m3-primary transition-all duration-200 m3-state-layer shadow-xs"
             title="تقویم هجری شمسی و مناسبت‌ها"
             aria-label="تقویم هجری شمسی"
           >
-            <Calendar className="w-5 h-5" />
+            <Calendar className="w-4 h-4 md:w-5 md:h-5" />
           </button>
 
-          {/* Theme Toggle Button */}
           <button
             onClick={onToggleTheme}
-            className="p-2.5 rounded-full bg-m3-surface-container hover:bg-m3-surface-container-high text-m3-on-surface transition-all duration-200 m3-state-layer shadow-xs"
+            className="p-2 md:p-2.5 rounded-full bg-m3-surface-container hover:bg-m3-surface-container-high text-m3-on-surface transition-all duration-200 m3-state-layer shadow-xs"
             title="تغییر تم روشنایی / تاریکی"
             aria-label="تغییر تم روشنایی / تاریکی"
           >
             {getThemeIcon()}
           </button>
 
-          {/* Settings Button */}
           <button
             onClick={onOpenSettings}
-            className="p-2.5 rounded-full bg-m3-surface-container hover:bg-m3-surface-container-high text-m3-on-surface transition-all duration-200 m3-state-layer shadow-xs"
+            className="p-2 md:p-2.5 rounded-full bg-m3-surface-container hover:bg-m3-surface-container-high text-m3-on-surface transition-all duration-200 m3-state-layer shadow-xs"
             title="تنظیمات"
             aria-label="تنظیمات"
           >
-            <Settings className="w-5 h-5" />
+            <Settings className="w-4 h-4 md:w-5 md:h-5" />
           </button>
         </div>
       </div>

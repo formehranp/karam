@@ -1,22 +1,31 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Plus,
   Search,
   CheckCircle2,
   Layers,
   Inbox,
+  ChevronRight,
+  ChevronLeft,
+  RotateCcw,
 } from 'lucide-react';
-import { Task, TaskPriority, TaskCategory, JalaliDate } from '../types';
+import { Task, TaskPriority, TaskCategory, TaskRecurrence, JalaliDate } from '../types';
 import { TaskItem } from './TaskItem';
 import { TaskModal } from './TaskModal';
 import { TaskExportModal } from './TaskExportModal';
+import { HabitDeleteModal } from './HabitDeleteModal';
 import { ExportIcon } from './ExportIcon';
+import { M3Select } from './M3Select';
 import {
   toPersianDigits,
   formatJalaliDateISO,
-  getCurrentWeekDays,
+  getJalaliMonthDays,
+  getPrevJalaliMonth,
+  getNextJalaliMonth,
+  JALALI_MONTH_NAMES,
   getTodayJalali,
   formatJalaliDateText,
+  parseJalaliDateString,
 } from '../utils/jalali';
 
 interface TaskManagerProps {
@@ -34,10 +43,13 @@ interface TaskManagerProps {
     reminderTime?: string;
     priority?: TaskPriority;
     category?: TaskCategory;
+    recurrence?: TaskRecurrence;
   }) => void;
   onUpdateTask: (id: string, updates: Partial<Task>) => void;
   onDeleteTask: (id: string) => Task | undefined;
+  onDeleteHabitSeries: (task: Task) => Task[];
   onRestoreTask: (task: Task) => void;
+  onRestoreTasks: (tasks: Task[]) => void;
   onToggleTask: (id: string) => void;
 }
 
@@ -52,14 +64,70 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
   onAddTask,
   onUpdateTask,
   onDeleteTask,
+  onDeleteHabitSeries,
   onRestoreTask,
+  onRestoreTasks,
   onToggleTask,
 }) => {
-  const today = getTodayJalali();
-  const todayISO = useMemo(() => formatJalaliDateISO(today), [today]);
+  const [todayISO, setTodayISO] = useState<string>(() =>
+    formatJalaliDateISO(getTodayJalali())
+  );
+  const today = useMemo(() => parseJalaliDateString(todayISO), [todayISO]);
 
-  // Active filter tab: 'all' | 'YYYY-MM-DD' (defaults to today's ISO string)
-  const [activeDateTab, setActiveDateTab] = useState<string>(todayISO);
+  // Keep todayISO updated across midnight rollover and tab visibility changes
+  useEffect(() => {
+    const syncToday = () => {
+      const latest = formatJalaliDateISO(getTodayJalali());
+      setTodayISO((prev) => (prev === latest ? prev : latest));
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        syncToday();
+      }
+    };
+
+    const interval = setInterval(syncToday, 60 * 1000);
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, []);
+
+  // Active filter tab: 'all' | 'YYYY-MM-DD'
+  const [activeDateTab, setActiveDateTab] = useState<string>(() =>
+    formatJalaliDateISO(selectedDate || today)
+  );
+
+  // Viewed Jalali month in the scrollable day strip
+  const [viewMonth, setViewMonth] = useState<{ year: number; month: number }>(() => ({
+    year: (selectedDate || today).year,
+    month: (selectedDate || today).month,
+  }));
+
+  const monthStripRef = useRef<HTMLDivElement>(null);
+  const activeDayRef = useRef<HTMLButtonElement | null>(null);
+
+  // Sync external selectedDate (e.g. chosen from CalendarModal) with activeDateTab & viewMonth
+  useEffect(() => {
+    if (selectedDate) {
+      setActiveDateTab(formatJalaliDateISO(selectedDate));
+      setViewMonth({ year: selectedDate.year, month: selectedDate.month });
+    }
+  }, [selectedDate]);
+
+  // Auto-scroll active day card into view when activeDateTab or viewMonth changes
+  useEffect(() => {
+    if (activeDayRef.current) {
+      activeDayRef.current.scrollIntoView({
+        behavior: 'smooth',
+        inline: 'center',
+        block: 'nearest',
+      });
+    }
+  }, [activeDateTab, viewMonth.year, viewMonth.month]);
 
   // Status sub-filter: 'all' | 'pending' | 'completed'
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'completed'>('all');
@@ -71,33 +139,159 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const [habitToDelete, setHabitToDelete] = useState<Task | null>(null);
 
   // Undo Snackbar
-  const [lastDeletedTask, setLastDeletedTask] = useState<Task | null>(null);
-  const [snackbarTimeout, setSnackbarTimeout] = useState<ReturnType<typeof setTimeout> | null>(null);
+  const [lastDeletedItems, setLastDeletedItems] = useState<{
+    tasks: Task[];
+    label: string;
+  } | null>(null);
+  const snackbarTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Compute 7 days of the current week (Saturday to Friday)
-  const weekDays = useMemo(() => getCurrentWeekDays(), []);
+  useEffect(() => {
+    return () => {
+      if (snackbarTimeoutRef.current) {
+        clearTimeout(snackbarTimeoutRef.current);
+      }
+    };
+  }, []);
 
-  // Delete with Snackbar
+  // Compute all days of the viewed Jalali month + adjacent month metadata
+  const monthDays = useMemo(
+    () => getJalaliMonthDays(viewMonth.year, viewMonth.month),
+    [viewMonth.year, viewMonth.month]
+  );
+  const prevMonthInfo = useMemo(
+    () => getPrevJalaliMonth(viewMonth.year, viewMonth.month),
+    [viewMonth.year, viewMonth.month]
+  );
+  const nextMonthInfo = useMemo(
+    () => getNextJalaliMonth(viewMonth.year, viewMonth.month),
+    [viewMonth.year, viewMonth.month]
+  );
+
+  const handleSelectPrevMonth = () => {
+    setViewMonth(prevMonthInfo);
+    const firstDay: JalaliDate = { year: prevMonthInfo.year, month: prevMonthInfo.month, day: 1 };
+    setActiveDateTab(formatJalaliDateISO(firstDay));
+    onSelectDate(firstDay);
+  };
+
+  const handleSelectNextMonth = () => {
+    setViewMonth(nextMonthInfo);
+    const firstDay: JalaliDate = { year: nextMonthInfo.year, month: nextMonthInfo.month, day: 1 };
+    setActiveDateTab(formatJalaliDateISO(firstDay));
+    onSelectDate(firstDay);
+  };
+
+  // Smooth inertia wheel scrolling (requestAnimationFrame lerp) for the day strip
+  useEffect(() => {
+    const strip = monthStripRef.current;
+    if (!strip) return;
+
+    let targetScrollLeft = strip.scrollLeft;
+    let rafId: number | null = null;
+
+    const animateScroll = () => {
+      const diff = targetScrollLeft - strip.scrollLeft;
+      if (Math.abs(diff) < 0.5) {
+        strip.scrollLeft = targetScrollLeft;
+        rafId = null;
+        return;
+      }
+      strip.scrollLeft += diff * 0.18;
+      rafId = requestAnimationFrame(animateScroll);
+    };
+
+    const handleWheel = (e: WheelEvent) => {
+      if (strip.scrollWidth <= strip.clientWidth) return;
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+        e.preventDefault();
+        const multiplier =
+          e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? strip.clientWidth : 1;
+        const delta = e.deltaY * multiplier;
+
+        if (rafId === null) {
+          targetScrollLeft = strip.scrollLeft;
+        }
+
+        const isRtl = getComputedStyle(strip).direction === 'rtl';
+        const maxOffset = strip.scrollWidth - strip.clientWidth;
+        const minScroll = isRtl ? -maxOffset : 0;
+        const maxScroll = isRtl ? 0 : maxOffset;
+        const nextTarget = isRtl ? targetScrollLeft - delta : targetScrollLeft + delta;
+
+        targetScrollLeft = Math.max(minScroll, Math.min(maxScroll, nextTarget));
+
+        if (rafId === null) {
+          rafId = requestAnimationFrame(animateScroll);
+        }
+      }
+    };
+
+    strip.addEventListener('wheel', handleWheel, { passive: false });
+    return () => {
+      strip.removeEventListener('wheel', handleWheel);
+      if (rafId !== null) cancelAnimationFrame(rafId);
+    };
+  }, []);
+
+  const showUndoSnackbar = (deletedTasks: Task[], label: string) => {
+    if (!deletedTasks.length) return;
+    if (snackbarTimeoutRef.current) clearTimeout(snackbarTimeoutRef.current);
+    setLastDeletedItems({ tasks: deletedTasks, label });
+
+    snackbarTimeoutRef.current = setTimeout(() => {
+      setLastDeletedItems(null);
+      snackbarTimeoutRef.current = null;
+    }, 5000);
+  };
+
+  // Delete with Habit Confirmation & Undo Snackbar
   const handleDelete = (id: string) => {
+    const target = tasks.find((t) => t.id === id);
+    if (target && target.recurrence && target.recurrence !== 'none') {
+      setHabitToDelete(target);
+      return;
+    }
+
     const deleted = onDeleteTask(id);
     if (deleted) {
-      if (snackbarTimeout) clearTimeout(snackbarTimeout);
-      setLastDeletedTask(deleted);
-
-      const timeout = setTimeout(() => {
-        setLastDeletedTask(null);
-      }, 5000);
-      setSnackbarTimeout(timeout);
+      showUndoSnackbar([deleted], `کار «${deleted.title}» حذف شد.`);
     }
   };
 
+  const handleConfirmDeleteSingleHabit = () => {
+    if (!habitToDelete) return;
+    const deleted = onDeleteTask(habitToDelete.id);
+    if (deleted) {
+      showUndoSnackbar([deleted], `عادت «${deleted.title}» برای این روز حذف شد.`);
+    }
+    setHabitToDelete(null);
+  };
+
+  const handleConfirmDeleteAllHabit = () => {
+    if (!habitToDelete) return;
+    const title = habitToDelete.title;
+    const deletedList = onDeleteHabitSeries(habitToDelete);
+    if (deletedList.length > 0) {
+      showUndoSnackbar(deletedList, `کل روزهای عادت «${title}» حذف شد.`);
+    }
+    setHabitToDelete(null);
+  };
+
   const handleUndo = () => {
-    if (lastDeletedTask) {
-      onRestoreTask(lastDeletedTask);
-      setLastDeletedTask(null);
-      if (snackbarTimeout) clearTimeout(snackbarTimeout);
+    if (lastDeletedItems) {
+      if (lastDeletedItems.tasks.length === 1) {
+        onRestoreTask(lastDeletedItems.tasks[0]);
+      } else {
+        onRestoreTasks(lastDeletedItems.tasks);
+      }
+      setLastDeletedItems(null);
+      if (snackbarTimeoutRef.current) {
+        clearTimeout(snackbarTimeoutRef.current);
+        snackbarTimeoutRef.current = null;
+      }
     }
   };
 
@@ -118,6 +312,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
     reminderTime?: string;
     priority: TaskPriority;
     category: TaskCategory;
+    recurrence: TaskRecurrence;
   }) => {
     if (editingTask) {
       onUpdateTask(editingTask.id, data);
@@ -127,26 +322,20 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
   };
 
   // Filter & Sort Tasks:
-  // - Completed tasks automatically sink to the bottom (ته لیست)
-  // - Uncompleted tasks sorted by scheduled execution time (طبق ساعت انجام به صدر لیست)
+  // - Completed tasks automatically sink to the bottom
+  // - Uncompleted tasks sorted by scheduled execution time ascending
   const filteredTasks = useMemo(() => {
     const list = tasks.filter((task) => {
-      // 1. Week Day / All Filter
       if (activeDateTab !== 'all' && task.dueDate !== activeDateTab) {
         return false;
       }
 
-      // 2. Status Filter
       if (statusFilter === 'pending' && task.completed) return false;
       if (statusFilter === 'completed' && !task.completed) return false;
 
-      // 3. Priority Filter
       if (filterPriority !== 'all' && task.priority !== filterPriority) return false;
-
-      // 4. Category Filter
       if (filterCategory !== 'all' && task.category !== filterCategory) return false;
 
-      // 5. Search Filter
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
         const matchTitle = task.title.toLowerCase().includes(q);
@@ -164,17 +353,14 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
     };
 
     return list.sort((a, b) => {
-      // 1. Completed tasks ALWAYS sink to the bottom
       if (a.completed !== b.completed) {
         return a.completed ? 1 : -1;
       }
 
-      // 2. In 'all' view across different dates, sort by date first
       if (activeDateTab === 'all' && a.dueDate !== b.dueDate) {
         return a.dueDate.localeCompare(b.dueDate);
       }
 
-      // 3. For tasks on the same date: sort by scheduled execution time (reminderTime)
       const aTime = a.reminderTime?.trim();
       const bTime = b.reminderTime?.trim();
 
@@ -182,17 +368,14 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
         const timeDiff = aTime.localeCompare(bTime);
         if (timeDiff !== 0) return timeDiff;
       } else if (aTime && !bTime) {
-        // Scheduled tasks come before unscheduled ones
         return -1;
       } else if (!aTime && bTime) {
         return 1;
       }
 
-      // 4. Priority comparison (High > Medium > Low)
       const prioDiff = (priorityWeight[b.priority] || 0) - (priorityWeight[a.priority] || 0);
       if (prioDiff !== 0) return prioDiff;
 
-      // 5. If times and priorities are equal, newest created first
       return b.createdAt - a.createdAt;
     });
   }, [
@@ -208,12 +391,16 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
   const activeDateTitle = useMemo(() => {
     if (activeDateTab === 'all') return 'تمام کارهای ثبت‌شده';
     if (activeDateTab === todayISO) return 'کارهای امروز';
-    const dayItem = weekDays.find((d) => d.iso === activeDateTab);
+    const dayItem = monthDays.find((d) => d.iso === activeDateTab);
     if (dayItem) {
       return `کارهای ${dayItem.name} (${formatJalaliDateText(dayItem.date, false)})`;
     }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(activeDateTab)) {
+      const parsed = parseJalaliDateString(activeDateTab);
+      return `کارهای ${formatJalaliDateText(parsed, true)}`;
+    }
     return 'کارهای تاریخ انتخابی';
-  }, [activeDateTab, todayISO, weekDays]);
+  }, [activeDateTab, todayISO, monthDays]);
 
   return (
     <div className="w-full bg-m3-surface-container rounded-3xl p-5 md:p-6 border border-m3-outline-variant/30 shadow-sm flex flex-col gap-5 relative">
@@ -250,7 +437,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
           {/* Prominent Add Task Popup Button */}
           <button
             onClick={handleOpenNewModal}
-            className="flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-m3-primary text-m3-on-primary hover:opacity-90 active:scale-95 text-xs font-bold transition-all shadow-sm flex-shrink-0"
+            className="flex items-center gap-2 px-4 py-2.5 rounded-full bg-m3-primary text-m3-on-primary hover:opacity-90 active:scale-95 text-xs font-bold transition-all shadow-sm flex-shrink-0"
             title="افزودن تسک جدید (پاپ‌آپ)"
           >
             <Plus className="w-4 h-4 stroke-[3]" />
@@ -270,89 +457,167 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
         </div>
       </div>
 
-      {/* SECTION 2: Week Day Strip (پوشش کامل عرض کانتینر بدون فضای خالی در طرفین) */}
-      <div className="w-full overflow-x-auto py-1 no-scrollbar">
-        <div className="grid grid-cols-8 gap-2 md:gap-3 w-full min-w-[560px]">
-          {/* TAB 1: همه تسک‌ها (All Tasks) */}
-          <button
-            type="button"
-            onClick={() => setActiveDateTab('all')}
-            className={`w-full h-[116px] rounded-[24px] border transition-all m3-state-layer flex flex-col items-center justify-center gap-2.5 p-2 relative text-center ${
-              activeDateTab === 'all'
-                ? 'bg-m3-primary text-m3-on-primary border-m3-primary font-bold shadow-sm'
-                : 'bg-m3-surface-container-lowest border-m3-outline-variant/30 text-m3-on-surface hover:bg-m3-surface-container-high'
-            }`}
-          >
-            {/* Center Icon */}
-            <div className="w-8 h-8 rounded-full bg-m3-surface-container-high/60 flex items-center justify-center">
-              <Layers className="w-4 h-4" />
-            </div>
+      {/* SECTION 2: Scrollable Full Month Day Columns with Prev/Next Month */}
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center justify-between gap-2 px-1">
+          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5 min-w-0">
+            {JALALI_MONTH_NAMES.map((monthName, idx) => {
+              const monthNum = idx + 1;
+              const isCurrentView = viewMonth.month === monthNum;
+              return (
+                <button
+                  key={monthName}
+                  type="button"
+                  onClick={() => {
+                    const nextView = { year: viewMonth.year, month: monthNum };
+                    setViewMonth(nextView);
+                    const targetDate: JalaliDate =
+                      monthNum === today.month && viewMonth.year === today.year
+                        ? today
+                        : { year: viewMonth.year, month: monthNum, day: 1 };
+                    setActiveDateTab(formatJalaliDateISO(targetDate));
+                    onSelectDate(targetDate);
+                  }}
+                  className={`px-2.5 py-1 rounded-full text-[11px] transition-all whitespace-nowrap flex-shrink-0 ${
+                    isCurrentView
+                      ? 'bg-m3-primary-container text-m3-on-primary-container font-bold shadow-2xs'
+                      : 'text-m3-on-surface-variant hover:bg-m3-surface-container-high hover:text-m3-on-surface font-medium'
+                  }`}
+                >
+                  {monthName}
+                </button>
+              );
+            })}
+          </div>
 
-            {/* Label */}
-            <span className="text-xs font-bold whitespace-nowrap">همه کارها</span>
-          </button>
-
-          {/* TABS 2-8: روزهای هفته شنبه تا جمعه */}
-          {weekDays.map((dayItem) => {
-            const isSelected = activeDateTab === dayItem.iso;
-
-            let cardClass =
-              'bg-m3-surface-container-lowest border-m3-outline-variant/30 text-m3-on-surface hover:bg-m3-surface-container-high';
-
-            if (isSelected) {
-              cardClass =
-                'bg-m3-primary text-m3-on-primary border-m3-primary font-bold shadow-sm';
-            } else if (dayItem.isToday) {
-              cardClass =
-                'border-2 border-m3-primary text-m3-primary font-bold bg-m3-primary-container/20';
-            }
-
-            return (
+          <div className="flex items-center gap-1.5 flex-shrink-0">
+            {activeDateTab !== todayISO && (
               <button
-                key={dayItem.iso}
                 type="button"
                 onClick={() => {
-                  setActiveDateTab(dayItem.iso);
-                  onSelectDate(dayItem.date);
+                  const latestToday = getTodayJalali();
+                  setViewMonth({ year: latestToday.year, month: latestToday.month });
+                  setActiveDateTab(formatJalaliDateISO(latestToday));
+                  onSelectDate(latestToday);
                 }}
-                className={`w-full h-[116px] rounded-[24px] border transition-all m3-state-layer flex flex-col items-center justify-center p-2 relative text-center ${cardClass}`}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all bg-m3-primary-container text-m3-on-primary-container hover:opacity-90 border border-m3-primary/30 shadow-2xs animate-fadeIn flex-shrink-0"
+                title="بازگشت به تاریخ امروز"
               >
-                {/* 'امروز' Badge at Top */}
-                {dayItem.isToday && (
-                  <span
-                    className={`absolute top-2 left-1/2 -translate-x-1/2 text-[9px] px-2 py-0.5 rounded-full font-bold leading-none ${
-                      isSelected
-                        ? 'bg-m3-on-primary text-m3-primary'
-                        : 'bg-m3-primary text-m3-on-primary'
-                    }`}
-                  >
-                    امروز
-                  </span>
-                )}
-
-                {/* 1. NUMBER: عدد بالا، بزرگتر و بولد */}
-                <span className="text-2xl font-black leading-tight tracking-tight font-sans">
-                  {dayItem.dayNumberFa}
-                </span>
-
-                {/* 2. MONTH: عنوان ماه پایین عدد */}
-                <span className="text-[11px] font-medium opacity-75 leading-none mt-0.5">
-                  {dayItem.monthName}
-                </span>
-
-                {/* 3. DAY NAME: عنوان روز (شنبه و...) */}
-                <span className="text-xs font-semibold whitespace-nowrap mt-2">
-                  {dayItem.name}
-                </span>
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>امروز</span>
               </button>
-            );
-          })}
+            )}
+
+            <button
+              type="button"
+              onClick={() => setActiveDateTab('all')}
+              className={`flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-bold transition-all border flex-shrink-0 ${
+                activeDateTab === 'all'
+                  ? 'bg-m3-primary text-m3-on-primary border-m3-primary shadow-2xs'
+                  : 'bg-m3-surface-container-lowest border-m3-outline-variant/30 text-m3-on-surface-variant hover:bg-m3-surface-container-high hover:text-m3-on-surface'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>همه کارها</span>
+            </button>
+          </div>
+        </div>
+
+        <div
+          ref={monthStripRef}
+          className="w-full overflow-x-auto overflow-y-hidden pb-1 pt-1 no-scrollbar"
+        >
+          <div className="flex items-stretch gap-2 md:gap-2.5 w-max">
+            {/* COLUMN START: Previous Month */}
+            <button
+              type="button"
+              onClick={handleSelectPrevMonth}
+              className="w-[82px] sm:w-[88px] flex-shrink-0 h-[116px] rounded-[24px] border border-m3-outline-variant/30 bg-m3-surface-container-low hover:bg-m3-surface-container-high text-m3-on-surface transition-all m3-state-layer flex flex-col items-center justify-center gap-1.5 p-2 text-center"
+              title={`رفتن به ماه قبل (${JALALI_MONTH_NAMES[prevMonthInfo.month - 1]})`}
+            >
+              <div className="w-8 h-8 rounded-full bg-m3-primary-container/60 text-m3-primary flex items-center justify-center">
+                <ChevronRight className="w-4 h-4" />
+              </div>
+              <span className="text-xs font-bold whitespace-nowrap">ماه قبل</span>
+              <span className="text-[10px] text-m3-on-surface-variant whitespace-nowrap">
+                {JALALI_MONTH_NAMES[prevMonthInfo.month - 1]}
+              </span>
+            </button>
+
+            {/* ALL DAYS OF THE CURRENT VIEWED MONTH */}
+            {monthDays.map((dayItem) => {
+              const isSelected = activeDateTab === dayItem.iso;
+
+              let cardClass =
+                'bg-m3-surface-container-lowest border-m3-outline-variant/30 text-m3-on-surface hover:bg-m3-surface-container-high';
+
+              if (isSelected) {
+                cardClass =
+                  'bg-m3-primary text-m3-on-primary border-m3-primary font-bold shadow-sm';
+              } else if (dayItem.isToday) {
+                cardClass =
+                  'border-2 border-m3-primary text-m3-primary font-bold bg-m3-primary-container/20';
+              }
+
+              return (
+                <button
+                  key={dayItem.iso}
+                  ref={isSelected ? activeDayRef : undefined}
+                  type="button"
+                  onClick={() => {
+                    setActiveDateTab(dayItem.iso);
+                    onSelectDate(dayItem.date);
+                  }}
+                  className={`w-[82px] sm:w-[88px] flex-shrink-0 h-[116px] rounded-[24px] border transition-all m3-state-layer flex flex-col items-center justify-center p-2 relative text-center ${cardClass}`}
+                >
+                  {dayItem.isToday && (
+                    <span
+                      className={`absolute top-2 left-1/2 -translate-x-1/2 text-[9px] px-2 py-0.5 rounded-full font-bold leading-none ${
+                        isSelected
+                          ? 'bg-m3-on-primary text-m3-primary'
+                          : 'bg-m3-primary text-m3-on-primary'
+                      }`}
+                    >
+                      امروز
+                    </span>
+                  )}
+
+                  <span className="text-2xl font-black leading-tight tracking-tight font-sans">
+                    {dayItem.dayNumberFa}
+                  </span>
+
+                  <span className="text-[11px] font-medium opacity-75 leading-none mt-0.5">
+                    {dayItem.monthName}
+                  </span>
+
+                  <span className="text-xs font-semibold whitespace-nowrap mt-2">
+                    {dayItem.name}
+                  </span>
+                </button>
+              );
+            })}
+
+            {/* COLUMN END: Next Month */}
+            <button
+              type="button"
+              onClick={handleSelectNextMonth}
+              className="w-[82px] sm:w-[88px] flex-shrink-0 h-[116px] rounded-[24px] border border-m3-outline-variant/30 bg-m3-surface-container-low hover:bg-m3-surface-container-high text-m3-on-surface transition-all m3-state-layer flex flex-col items-center justify-center gap-1.5 p-2 text-center"
+              title={`رفتن به ماه بعد (${JALALI_MONTH_NAMES[nextMonthInfo.month - 1]})`}
+            >
+              <div className="w-8 h-8 rounded-full bg-m3-primary-container/60 text-m3-primary flex items-center justify-center">
+                <ChevronLeft className="w-4 h-4" />
+              </div>
+              <span className="text-xs font-bold whitespace-nowrap">ماه بعد</span>
+              <span className="text-[10px] text-m3-on-surface-variant whitespace-nowrap">
+                {JALALI_MONTH_NAMES[nextMonthInfo.month - 1]}
+              </span>
+            </button>
+          </div>
         </div>
       </div>
 
       {/* SECTION 3: Filters, Search, and Status */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-        {/* Active Title + Status Chips */}
         <div className="flex items-center flex-wrap gap-2">
           <span className="text-xs font-bold text-m3-on-surface">
             {activeDateTitle} ({toPersianDigits(filteredTasks.length)})
@@ -392,7 +657,6 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
           </div>
         </div>
 
-        {/* Search & Priority Filter */}
         <div className="flex items-center gap-2">
           <div className="relative">
             <input
@@ -405,29 +669,31 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
             <Search className="w-3.5 h-3.5 text-m3-on-surface-variant absolute right-2.5 top-1/2 -translate-y-1/2" />
           </div>
 
-          <select
+          <M3Select
             value={filterPriority}
-            onChange={(e) => setFilterPriority(e.target.value)}
-            className="text-xs bg-m3-surface-container-high text-m3-on-surface px-2 py-1.5 rounded-xl border-none outline-none cursor-pointer"
-          >
-            <option value="all">همه اولویت‌ها</option>
-            <option value="high">فقط فوری</option>
-            <option value="medium">متوسط</option>
-            <option value="low">عادی</option>
-          </select>
+            onChange={setFilterPriority}
+            ariaLabel="فیلتر بر اساس اولویت"
+            options={[
+              { value: 'all', label: 'همه اولویت‌ها' },
+              { value: 'high', label: 'فقط فوری' },
+              { value: 'medium', label: 'متوسط' },
+              { value: 'low', label: 'عادی' },
+            ]}
+          />
 
-          <select
+          <M3Select
             value={filterCategory}
-            onChange={(e) => setFilterCategory(e.target.value)}
-            className="text-xs bg-m3-surface-container-high text-m3-on-surface px-2 py-1.5 rounded-xl border-none outline-none cursor-pointer"
-          >
-            <option value="all">دسته‌ها</option>
-            <option value="work">کاری</option>
-            <option value="personal">شخصی</option>
-            <option value="learning">یادگیری</option>
-            <option value="shopping">خرید</option>
-            <option value="other">متفرقه</option>
-          </select>
+            onChange={setFilterCategory}
+            ariaLabel="فیلتر بر اساس دسته‌بندی"
+            options={[
+              { value: 'all', label: 'دسته‌ها' },
+              { value: 'work', label: 'کاری' },
+              { value: 'personal', label: 'شخصی' },
+              { value: 'learning', label: 'یادگیری' },
+              { value: 'shopping', label: 'خرید' },
+              { value: 'other', label: 'متفرقه' },
+            ]}
+          />
         </div>
       </div>
 
@@ -466,10 +732,14 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
       </div>
 
       {/* Snackbar / Undo Notification */}
-      {lastDeletedTask && (
-        <div className="absolute bottom-4 left-4 right-4 z-40 bg-m3-on-surface text-m3-surface px-4 py-3 rounded-2xl shadow-m3-3 flex items-center justify-between gap-3 animate-slideUp">
+      {lastDeletedItems && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="absolute bottom-4 left-4 right-4 z-40 bg-m3-on-surface text-m3-surface px-4 py-3 rounded-2xl shadow-m3-3 flex items-center justify-between gap-3 animate-slideUp"
+        >
           <span className="text-xs font-medium truncate">
-            کار «{lastDeletedTask.title}» حذف شد.
+            {lastDeletedItems.label}
           </span>
           <button
             onClick={handleUndo}
@@ -495,6 +765,14 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
         isOpen={isExportModalOpen}
         onClose={() => setIsExportModalOpen(false)}
         tasks={tasks}
+      />
+
+      {/* Modal for Habit Delete Scope Confirmation */}
+      <HabitDeleteModal
+        task={habitToDelete}
+        onClose={() => setHabitToDelete(null)}
+        onDeleteSingle={handleConfirmDeleteSingleHabit}
+        onDeleteAll={handleConfirmDeleteAllHabit}
       />
     </div>
   );

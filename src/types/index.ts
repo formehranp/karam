@@ -2,6 +2,8 @@ export type TaskPriority = 'low' | 'medium' | 'high';
 
 export type TaskCategory = 'work' | 'personal' | 'learning' | 'shopping' | 'other';
 
+export type TaskRecurrence = 'none' | 'daily' | 'weekly' | 'monthly';
+
 export interface Task {
   id: string;
   title: string;
@@ -10,13 +12,24 @@ export interface Task {
   reminderTime?: string; // HH:mm format, e.g., '14:30'
   priority: TaskPriority;
   category: TaskCategory;
+  recurrence?: TaskRecurrence;
+  habitSeriesId?: string;
   completed: boolean;
   createdAt: number;
 }
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 
-export type ColorTheme = 'blue' | 'emerald' | 'purple' | 'amber' | 'slate';
+export type ColorTheme =
+  | 'blue'
+  | 'emerald'
+  | 'purple'
+  | 'amber'
+  | 'slate'
+  | 'rose'
+  | 'teal'
+  | 'indigo'
+  | 'coral';
 
 export interface QuickLink {
   id: string;

@@ -9,19 +9,24 @@ import {
 
 const ALARM_MIDNIGHT_CHECK = 'check-daily-tasks';
 const REMINDER_PREFIX = 'task-reminder-';
+let alarmScheduleQueue: Promise<void> = Promise.resolve();
 
 /**
- * Returns current Jalali date string (YYYY-MM-DD) in Tehran timezone.
+ * Returns current Jalali date string (YYYY-MM-DD) in Tehran timezone using Intl.DateTimeFormat.
  */
 function getTodayTehranJalaliISO(): string {
-  const tehranNow = new Date(
-    new Date().toLocaleString('en-US', { timeZone: 'Asia/Tehran' })
-  );
-  const jalali = gregorianToJalali(
-    tehranNow.getFullYear(),
-    tehranNow.getMonth() + 1,
-    tehranNow.getDate()
-  );
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Tehran',
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+  }).formatToParts(new Date());
+
+  const year = parseInt(parts.find((p) => p.type === 'year')?.value || '0', 10);
+  const month = parseInt(parts.find((p) => p.type === 'month')?.value || '1', 10);
+  const day = parseInt(parts.find((p) => p.type === 'day')?.value || '1', 10);
+
+  const jalali = gregorianToJalali(year, month, day);
   return formatJalaliDateISO(jalali);
 }
 
@@ -49,53 +54,58 @@ async function updateExtensionBadge(): Promise<void> {
 }
 
 /**
- * Schedules alarms for tasks with reminder times.
+ * Schedules alarms for tasks with reminder times (serialized via promise queue).
  */
-async function scheduleTaskAlarms(): Promise<void> {
-  try {
-    const result = await chrome.storage.local.get(['tasks']);
-    const tasks: Task[] = (result.tasks as Task[]) || [];
-    const nowEpoch = Date.now();
+function scheduleTaskAlarms(): Promise<void> {
+  const run = async (): Promise<void> => {
+    try {
+      const result = await chrome.storage.local.get(['tasks']);
+      const tasks: Task[] = (result.tasks as Task[]) || [];
+      const nowEpoch = Date.now();
 
-    // Clear old task reminder alarms first
-    const existingAlarms = await chrome.alarms.getAll();
-    for (const alarm of existingAlarms) {
-      if (alarm.name.startsWith(REMINDER_PREFIX)) {
-        await chrome.alarms.clear(alarm.name);
+      // Clear old task reminder alarms first
+      const existingAlarms = await chrome.alarms.getAll();
+      for (const alarm of existingAlarms) {
+        if (alarm.name.startsWith(REMINDER_PREFIX)) {
+          await chrome.alarms.clear(alarm.name);
+        }
       }
-    }
 
-    for (const task of tasks) {
-      if (task.completed || !task.reminderTime || !task.dueDate) continue;
+      for (const task of tasks) {
+        if (task.completed || !task.reminderTime || !task.dueDate) continue;
 
-      const jalaliDate = parseJalaliDateString(task.dueDate);
-      const greg = jalaliToGregorian(
-        jalaliDate.year,
-        jalaliDate.month,
-        jalaliDate.day
-      );
+        const jalaliDate = parseJalaliDateString(task.dueDate);
+        const greg = jalaliToGregorian(
+          jalaliDate.year,
+          jalaliDate.month,
+          jalaliDate.day
+        );
 
-      const [hoursStr, minutesStr] = task.reminderTime.split(':');
-      const hours = hoursStr.padStart(2, '0');
-      const minutes = (minutesStr || '00').padStart(2, '0');
+        const [hoursStr, minutesStr] = task.reminderTime.split(':');
+        const hours = hoursStr.padStart(2, '0');
+        const minutes = (minutesStr || '00').padStart(2, '0');
 
-      // Iran is permanently UTC+03:30
-      const gyStr = greg.year.toString();
-      const gmStr = greg.month.toString().padStart(2, '0');
-      const gdStr = greg.day.toString().padStart(2, '0');
-      const isoDateTimeIran = `${gyStr}-${gmStr}-${gdStr}T${hours}:${minutes}:00+03:30`;
+        // Iran is permanently UTC+03:30
+        const gyStr = greg.year.toString();
+        const gmStr = greg.month.toString().padStart(2, '0');
+        const gdStr = greg.day.toString().padStart(2, '0');
+        const isoDateTimeIran = `${gyStr}-${gmStr}-${gdStr}T${hours}:${minutes}:00+03:30`;
 
-      const targetEpoch = Date.parse(isoDateTimeIran);
+        const targetEpoch = Date.parse(isoDateTimeIran);
 
-      if (!isNaN(targetEpoch) && targetEpoch > nowEpoch) {
-        chrome.alarms.create(`${REMINDER_PREFIX}${task.id}`, {
-          when: targetEpoch,
-        });
+        if (!isNaN(targetEpoch) && targetEpoch > nowEpoch) {
+          await chrome.alarms.create(`${REMINDER_PREFIX}${task.id}`, {
+            when: targetEpoch,
+          });
+        }
       }
+    } catch (error) {
+      console.warn('Failed to schedule alarms:', error);
     }
-  } catch (error) {
-    console.warn('Failed to schedule alarms:', error);
-  }
+  };
+
+  alarmScheduleQueue = alarmScheduleQueue.then(run, run);
+  return alarmScheduleQueue;
 }
 
 // Listen to storage changes to update badge and alarms
@@ -134,6 +144,37 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
     } catch (e) {
       console.warn('Error handling reminder alarm:', e);
     }
+  }
+});
+
+// Focus existing Karam tab or open new tab when reminder notification is clicked
+chrome.notifications.onClicked.addListener(async (notificationId) => {
+  try {
+    await chrome.notifications.clear(notificationId);
+
+    const extensionUrl = chrome.runtime.getURL('index.html');
+    const existingTabs = await chrome.tabs.query({ url: extensionUrl });
+    const targetTab = existingTabs[0];
+
+    if (targetTab && targetTab.id !== undefined) {
+      await chrome.tabs.update(targetTab.id, { active: true });
+      if (targetTab.windowId !== undefined) {
+        await chrome.windows.update(targetTab.windowId, { focused: true });
+      }
+    } else {
+      await chrome.tabs.create({ url: 'chrome://newtab', active: true });
+    }
+  } catch (error) {
+    console.warn('Error handling notification click:', error);
+  }
+});
+
+// Open new tab when toolbar action icon is clicked
+chrome.action.onClicked.addListener(async () => {
+  try {
+    await chrome.tabs.create({ url: 'chrome://newtab', active: true });
+  } catch (error) {
+    console.warn('Error opening new tab from action click:', error);
   }
 });
 

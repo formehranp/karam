@@ -102,6 +102,66 @@
     --m3-surface-container-highest: 203 213 225;
   }
 
+  /* Rose Palette - Light */
+  :root[data-theme="rose"] {
+    --m3-primary: 219 39 119;
+    --m3-on-primary: 255 255 255;
+    --m3-primary-container: 252 231 243;
+    --m3-on-primary-container: 80 7 36;
+
+    --m3-surface: 253 247 250;
+    --m3-surface-container-lowest: 255 255 255;
+    --m3-surface-container-low: 249 240 244;
+    --m3-surface-container: 245 233 239;
+    --m3-surface-container-high: 239 225 232;
+    --m3-surface-container-highest: 232 216 224;
+  }
+
+  /* Teal Palette - Light */
+  :root[data-theme="teal"] {
+    --m3-primary: 13 148 136;
+    --m3-on-primary: 255 255 255;
+    --m3-primary-container: 204 251 241;
+    --m3-on-primary-container: 19 78 74;
+
+    --m3-surface: 244 251 250;
+    --m3-surface-container-lowest: 255 255 255;
+    --m3-surface-container-low: 236 246 245;
+    --m3-surface-container: 229 242 240;
+    --m3-surface-container-high: 221 236 234;
+    --m3-surface-container-highest: 212 230 227;
+  }
+
+  /* Indigo Palette - Light */
+  :root[data-theme="indigo"] {
+    --m3-primary: 79 70 229;
+    --m3-on-primary: 255 255 255;
+    --m3-primary-container: 224 231 255;
+    --m3-on-primary-container: 30 27 75;
+
+    --m3-surface: 247 248 253;
+    --m3-surface-container-lowest: 255 255 255;
+    --m3-surface-container-low: 240 242 250;
+    --m3-surface-container: 233 236 247;
+    --m3-surface-container-high: 226 230 243;
+    --m3-surface-container-highest: 218 222 238;
+  }
+
+  /* Coral Palette - Light */
+  :root[data-theme="coral"] {
+    --m3-primary: 225 77 42;
+    --m3-on-primary: 255 255 255;
+    --m3-primary-container: 255 218 209;
+    --m3-on-primary-container: 67 16 4;
+
+    --m3-surface: 254 248 246;
+    --m3-surface-container-lowest: 255 255 255;
+    --m3-surface-container-low: 250 241 238;
+    --m3-surface-container: 245 234 230;
+    --m3-surface-container-high: 239 227 222;
+    --m3-surface-container-highest: 233 219 214;
+  }
+
   /* DARK MODE: Blue (Default) */
   .dark {
     --m3-primary: 168 200 250;               /* #a8c8fa M3 Blue 80 */
@@ -197,6 +257,66 @@
     --m3-surface-container: 30 41 59;
     --m3-surface-container-high: 41 54 77;
     --m3-surface-container-highest: 51 65 85;
+  }
+
+  /* Rose Palette - Dark */
+  .dark[data-theme="rose"] {
+    --m3-primary: 244 114 182;
+    --m3-on-primary: 80 7 36;
+    --m3-primary-container: 131 24 67;
+    --m3-on-primary-container: 252 231 243;
+
+    --m3-surface: 24 16 20;
+    --m3-surface-container-lowest: 17 11 14;
+    --m3-surface-container-low: 32 22 27;
+    --m3-surface-container: 39 27 33;
+    --m3-surface-container-high: 50 36 43;
+    --m3-surface-container-highest: 62 46 54;
+  }
+
+  /* Teal Palette - Dark */
+  .dark[data-theme="teal"] {
+    --m3-primary: 94 234 212;
+    --m3-on-primary: 4 47 46;
+    --m3-primary-container: 17 94 89;
+    --m3-on-primary-container: 204 251 241;
+
+    --m3-surface: 14 21 20;
+    --m3-surface-container-lowest: 10 15 14;
+    --m3-surface-container-low: 20 29 28;
+    --m3-surface-container: 25 36 35;
+    --m3-surface-container-high: 34 47 46;
+    --m3-surface-container-highest: 45 59 58;
+  }
+
+  /* Indigo Palette - Dark */
+  .dark[data-theme="indigo"] {
+    --m3-primary: 165 180 252;
+    --m3-on-primary: 30 27 75;
+    --m3-primary-container: 49 46 129;
+    --m3-on-primary-container: 224 231 255;
+
+    --m3-surface: 17 18 28;
+    --m3-surface-container-lowest: 12 13 20;
+    --m3-surface-container-low: 24 26 38;
+    --m3-surface-container: 30 32 46;
+    --m3-surface-container-high: 40 43 60;
+    --m3-surface-container-highest: 51 54 74;
+  }
+
+  /* Coral Palette - Dark */
+  .dark[data-theme="coral"] {
+    --m3-primary: 255 180 162;
+    --m3-on-primary: 67 16 4;
+    --m3-primary-container: 124 45 18;
+    --m3-on-primary-container: 255 218 209;
+
+    --m3-surface: 24 17 15;
+    --m3-surface-container-lowest: 17 12 10;
+    --m3-surface-container-low: 32 23 20;
+    --m3-surface-container: 39 28 25;
+    --m3-surface-container-high: 50 37 33;
+    --m3-surface-container-highest: 62 47 42;
   }
 
   body, button, input, textarea, select {

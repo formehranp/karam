@@ -103,32 +103,27 @@ function renderIcon(size) {
       buf[idx + 2] = primaryB;
       buf[idx + 3] = 255;
 
-      // Calendar top bar accent
-      const barTop = Math.floor(size * 0.22);
-      const barHeight = Math.max(1, Math.floor(size * 0.1));
-      if (y >= barTop && y <= barTop + barHeight && x >= size * 0.2 && x <= size * 0.8) {
-        buf[idx] = 255;
-        buf[idx + 1] = 255;
-        buf[idx + 2] = 255;
-        buf[idx + 3] = 230;
-      }
+      // Normalized coords inside centered 60% logo box (0.20 .. 0.80)
+      const lx = (x / size - 0.2) / 0.6;
+      const ly = (y / size - 0.2) / 0.6;
 
-      // Checkmark check
-      // Checkmark points relative to size: (0.33, 0.55) -> (0.47, 0.68) -> (0.72, 0.42)
-      const nx = x / size;
-      const ny = y / size;
+      if (lx >= -0.05 && lx <= 1.05 && ly >= -0.05 && ly <= 1.05) {
+        // 1. Left vertical bar of K: x in [0, 0.28], y in [0.09, 0.98]
+        const inLeftBar = lx >= 0 && lx <= 0.28 && ly >= 0.09 && ly <= 0.98;
+        // 2. Upper-right diagonal arm of K: from (0.14, 0.86) to (0.86, 0.12)
+        const distToArm = distToSegment(lx, ly, 0.14, 0.86, 0.86, 0.12);
+        // 3. Lower-right detached leg of K: from (0.58, 0.72) to (0.84, 0.90)
+        const distToLeg = distToSegment(lx, ly, 0.58, 0.72, 0.84, 0.90);
 
-      // Segment 1: (0.32, 0.55) to (0.46, 0.69)
-      const distToSeg1 = distToSegment(nx, ny, 0.32, 0.55, 0.46, 0.69);
-      // Segment 2: (0.46, 0.69) to (0.72, 0.43)
-      const distToSeg2 = distToSegment(nx, ny, 0.46, 0.69, 0.72, 0.43);
+        const armRadius = size <= 16 ? 0.15 : 0.135;
+        const legRadius = size <= 16 ? 0.145 : 0.13;
 
-      const stroke = size <= 16 ? 0.08 : 0.055;
-      if (distToSeg1 < stroke || distToSeg2 < stroke) {
-        buf[idx] = 255;
-        buf[idx + 1] = 255;
-        buf[idx + 2] = 255;
-        buf[idx + 3] = 255;
+        if (inLeftBar || distToArm < armRadius || distToLeg < legRadius) {
+          buf[idx] = 255;
+          buf[idx + 1] = 255;
+          buf[idx + 2] = 255;
+          buf[idx + 3] = 255;
+        }
       }
     }
   }

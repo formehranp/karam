@@ -1,13 +1,34 @@
 import { Task } from '../types';
 import { toPersianDigits, jalaliToGregorian } from './jalali';
 
+const CATEGORY_LABELS: Record<string, string> = {
+  work: 'کاری',
+  personal: 'شخصی',
+  learning: 'یادگیری',
+  shopping: 'خرید',
+  other: 'سایر',
+};
+
+/**
+ * Protects spreadsheet cells against CSV / Formula Injection by prefixing
+ * values starting with =, +, -, @, \t, or \r with a single quote (').
+ */
+export function sanitizeSpreadsheetCell(value: string | number | undefined | null): string {
+  if (value === undefined || value === null) return '';
+  const str = String(value);
+  if (/^[=+\-@\t\r]/.test(str)) {
+    return `'${str}`;
+  }
+  return str;
+}
+
 /**
  * Computes the Persian weekday name from a Jalali ISO date (YYYY-MM-DD).
  */
 export function getJalaliWeekdayName(isoDate: string): string {
   try {
     const parts = isoDate.split('-');
-    if (parts.length < 3) return '-';
+    if (parts.length < 3) return '—';
     const jy = parseInt(parts[0], 10);
     const jm = parseInt(parts[1], 10);
     const jd = parseInt(parts[2], 10);
@@ -15,10 +36,64 @@ export function getJalaliWeekdayName(isoDate: string): string {
     const dayIndex = new Date(g.year, g.month - 1, g.day).getDay();
     // 0: یکشنبه, 1: دوشنبه, 2: سه‌شنبه, 3: چهارشنبه, 4: پنج‌شنبه, 5: جمعه, 6: شنبه
     const map = ['یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنج‌شنبه', 'جمعه', 'شنبه'];
-    return map[dayIndex] || '-';
+    return map[dayIndex] || '—';
   } catch {
-    return '-';
+    return '—';
   }
+}
+
+interface FormattedTaskRow {
+  rowNumFa: string;
+  title: string;
+  description: string;
+  dueDateFa: string;
+  weekdayFa: string;
+  reminderFa: string;
+  prioFa: string;
+  catFa: string;
+  statusFa: string;
+  createdFa: string;
+  completed: boolean;
+  isHighPriority: boolean;
+}
+
+function formatTaskRow(t: Task, idx: number): FormattedTaskRow {
+  const rowNumFa = toPersianDigits(idx + 1);
+  const prioFa =
+    t.priority === 'high' ? 'فوری' : t.priority === 'medium' ? 'متوسط' : 'عادی';
+  const catFa = CATEGORY_LABELS[t.category] || 'سایر';
+  const statusFa = t.completed ? 'انجام‌شده' : 'در انتظار';
+  const dueDateFa = toPersianDigits(t.dueDate.replace(/-/g, '/'));
+  const weekdayFa = getJalaliWeekdayName(t.dueDate);
+  const reminderFa = t.reminderTime ? toPersianDigits(t.reminderTime) : '—';
+  const createdDate = Number.isFinite(t.createdAt) ? new Date(t.createdAt) : new Date();
+  const createdFa = toPersianDigits(createdDate.toLocaleDateString('fa-IR'));
+
+  return {
+    rowNumFa,
+    title: t.title,
+    description: t.description || '—',
+    dueDateFa,
+    weekdayFa,
+    reminderFa,
+    prioFa,
+    catFa,
+    statusFa,
+    createdFa,
+    completed: t.completed,
+    isHighPriority: t.priority === 'high',
+  };
+}
+
+function triggerBlobDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
 }
 
 /**
@@ -27,8 +102,8 @@ export function getJalaliWeekdayName(isoDate: string): string {
  */
 export function exportTasksToXLS(tasks: Task[], filename: string) {
   const escapeHtml = (str: string | number | undefined | null) => {
-    if (str === undefined || str === null) return '';
-    return String(str)
+    const safe = sanitizeSpreadsheetCell(str);
+    return safe
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
@@ -37,40 +112,21 @@ export function exportTasksToXLS(tasks: Task[], filename: string) {
 
   const rowsHtml = tasks
     .map((t, idx) => {
-      const rowNumFa = toPersianDigits(idx + 1);
-      const prioFa =
-        t.priority === 'high' ? 'فوری' : t.priority === 'medium' ? 'متوسط' : 'عادی';
-      const catMap: Record<string, string> = {
-        work: 'کاری',
-        personal: 'شخصی',
-        learning: 'یادگیری',
-        shopping: 'خرید',
-        other: 'سایر',
-      };
-      const catFa = catMap[t.category] || 'سایر';
-      const statusFa = t.completed ? 'انجام‌شده' : 'در انتظار';
-      const statusClass = t.completed ? 'completed' : 'pending';
-      const prioClass = t.priority === 'high' ? 'high-prio' : '';
-
-      // Persian Due Date (with / instead of -)
-      const dueDateFa = toPersianDigits(t.dueDate.replace(/-/g, '/'));
-      const weekdayFa = getJalaliWeekdayName(t.dueDate);
-      const reminderFa = t.reminderTime ? toPersianDigits(t.reminderTime) : '-';
-
-      const createdObj = new Date(t.createdAt);
-      const createdFa = toPersianDigits(createdObj.toLocaleDateString('fa-IR'));
+      const row = formatTaskRow(t, idx);
+      const statusClass = row.completed ? 'completed' : 'pending';
+      const prioClass = row.isHighPriority ? 'high-prio' : '';
 
       return `      <tr>
-        <td class="center font-bold">${escapeHtml(rowNumFa)}</td>
-        <td class="title-cell">${escapeHtml(t.title)}</td>
-        <td>${escapeHtml(t.description || '-')}</td>
-        <td class="center font-mono">${escapeHtml(dueDateFa)}</td>
-        <td class="center">${escapeHtml(weekdayFa)}</td>
-        <td class="center font-mono">${escapeHtml(reminderFa)}</td>
-        <td class="center ${prioClass}">${escapeHtml(prioFa)}</td>
-        <td class="center">${escapeHtml(catFa)}</td>
-        <td class="center ${statusClass}">${escapeHtml(statusFa)}</td>
-        <td class="center font-mono">${escapeHtml(createdFa)}</td>
+        <td class="center font-bold">${escapeHtml(row.rowNumFa)}</td>
+        <td class="title-cell">${escapeHtml(row.title)}</td>
+        <td>${escapeHtml(row.description)}</td>
+        <td class="center font-mono">${escapeHtml(row.dueDateFa)}</td>
+        <td class="center">${escapeHtml(row.weekdayFa)}</td>
+        <td class="center font-mono">${escapeHtml(row.reminderFa)}</td>
+        <td class="center ${prioClass}">${escapeHtml(row.prioFa)}</td>
+        <td class="center">${escapeHtml(row.catFa)}</td>
+        <td class="center ${statusClass}">${escapeHtml(row.statusFa)}</td>
+        <td class="center font-mono">${escapeHtml(row.createdFa)}</td>
       </tr>`;
     })
     .join('\n');
@@ -177,18 +233,11 @@ ${rowsHtml}
 </html>`;
 
   const blob = new Blob([htmlContent], { type: 'application/vnd.ms-excel;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.setAttribute('href', url);
-  link.setAttribute('download', filename.endsWith('.xls') ? filename : `${filename}.xls`);
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  triggerBlobDownload(blob, filename.endsWith('.xls') ? filename : `${filename}.xls`);
 }
 
 /**
- * Exports tasks to CSV with UTF-8 BOM for 100% native Excel compatibility in Persian.
+ * Exports tasks to CSV with UTF-8 BOM and formula-injection protection for native Excel compatibility.
  */
 export function exportTasksToCSV(tasks: Task[], filename: string) {
   const headers = [
@@ -205,50 +254,28 @@ export function exportTasksToCSV(tasks: Task[], filename: string) {
   ];
 
   const escapeCSV = (field: string | number | undefined | null) => {
-    if (field === undefined || field === null) return '""';
-    const str = String(field).replace(/"/g, '""');
+    const safe = sanitizeSpreadsheetCell(field);
+    const str = safe.replace(/"/g, '""');
     return `"${str}"`;
   };
 
   const rows = tasks.map((t, idx) => {
-    const rowNumFa = toPersianDigits(idx + 1);
-    const prioFa = t.priority === 'high' ? 'فوری' : t.priority === 'medium' ? 'متوسط' : 'عادی';
-    const catMap: Record<string, string> = {
-      work: 'کاری',
-      personal: 'شخصی',
-      learning: 'یادگیری',
-      shopping: 'خرید',
-      other: 'سایر',
-    };
-    const catFa = catMap[t.category] || 'سایر';
-    const statusFa = t.completed ? 'انجام‌شده' : 'در انتظار';
-    const dueDateFa = toPersianDigits(t.dueDate.replace(/-/g, '/'));
-    const weekdayFa = getJalaliWeekdayName(t.dueDate);
-    const reminderFa = t.reminderTime ? toPersianDigits(t.reminderTime) : '-';
-    const createdFa = toPersianDigits(new Date(t.createdAt).toLocaleDateString('fa-IR'));
-
+    const row = formatTaskRow(t, idx);
     return [
-      escapeCSV(rowNumFa),
-      escapeCSV(t.title),
-      escapeCSV(t.description || '-'),
-      escapeCSV(dueDateFa),
-      escapeCSV(weekdayFa),
-      escapeCSV(reminderFa),
-      escapeCSV(prioFa),
-      escapeCSV(catFa),
-      escapeCSV(statusFa),
-      escapeCSV(createdFa),
+      escapeCSV(row.rowNumFa),
+      escapeCSV(row.title),
+      escapeCSV(row.description),
+      escapeCSV(row.dueDateFa),
+      escapeCSV(row.weekdayFa),
+      escapeCSV(row.reminderFa),
+      escapeCSV(row.prioFa),
+      escapeCSV(row.catFa),
+      escapeCSV(row.statusFa),
+      escapeCSV(row.createdFa),
     ].join(',');
   });
 
   const csvContent = '\uFEFF' + [headers.map(escapeCSV).join(','), ...rows].join('\r\n');
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.setAttribute('href', url);
-  link.setAttribute('download', filename.endsWith('.csv') ? filename : `${filename}.csv`);
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  triggerBlobDownload(blob, filename.endsWith('.csv') ? filename : `${filename}.csv`);
 }

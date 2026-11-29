@@ -4,6 +4,7 @@ import { Task } from '../types';
 import { getTodayJalali, JALALI_MONTH_NAMES, toPersianDigits } from '../utils/jalali';
 import { exportTasksToCSV, exportTasksToXLS } from '../utils/excelExport';
 import { ExportIcon } from './ExportIcon';
+import { M3Select } from './M3Select';
 
 interface TaskExportModalProps {
   isOpen: boolean;
@@ -18,7 +19,6 @@ export const TaskExportModal: React.FC<TaskExportModalProps> = ({
 }) => {
   const today = useMemo(() => getTodayJalali(), []);
 
-  // Available Years
   const availableYears = useMemo(() => {
     const yearsSet = new Set<number>([today.year]);
     tasks.forEach((t) => {
@@ -46,7 +46,6 @@ export const TaskExportModal: React.FC<TaskExportModalProps> = ({
     }
   }, [isOpen, today]);
 
-  // Handle ESC key
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -57,7 +56,6 @@ export const TaskExportModal: React.FC<TaskExportModalProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  // Filter tasks based on selected year and month
   const targetTasks = useMemo(() => {
     return tasks.filter((t) => {
       const parts = t.dueDate.split('-');
@@ -106,6 +104,9 @@ export const TaskExportModal: React.FC<TaskExportModalProps> = ({
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="export-modal-title"
         className="w-full max-w-lg bg-m3-surface-container rounded-3xl p-6 shadow-2xl border border-m3-outline-variant/30 flex flex-col gap-5 scale-in animate-scaleUp max-h-[90vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
         dir="rtl"
@@ -117,7 +118,7 @@ export const TaskExportModal: React.FC<TaskExportModalProps> = ({
               <ExportIcon className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-m3-on-surface">
+              <h3 id="export-modal-title" className="text-base font-bold text-m3-on-surface">
                 خروجی اکسل تسک‌ها
               </h3>
               <p className="text-xs text-m3-on-surface-variant mt-0.5">
@@ -130,6 +131,7 @@ export const TaskExportModal: React.FC<TaskExportModalProps> = ({
             onClick={onClose}
             className="p-2 rounded-full hover:bg-m3-surface-container-high text-m3-on-surface-variant hover:text-m3-on-surface transition-colors"
             title="بستن"
+            aria-label="بستن"
           >
             <X className="w-5 h-5" />
           </button>
@@ -138,24 +140,22 @@ export const TaskExportModal: React.FC<TaskExportModalProps> = ({
         {/* Year Selector */}
         <div className="flex flex-col gap-1.5">
           <label className="text-xs font-bold text-m3-on-surface">سال شمسی</label>
-          <select
-            value={selectedYear}
-            onChange={(e) => setSelectedYear(parseInt(e.target.value, 10))}
-            className="w-full px-4 py-2.5 rounded-2xl bg-m3-surface-container-lowest border border-m3-outline-variant/40 focus:border-m3-primary outline-none text-xs text-m3-on-surface font-semibold cursor-pointer"
-          >
-            {availableYears.map((y) => (
-              <option key={y} value={y}>
-                سال {toPersianDigits(y)}
-              </option>
-            ))}
-          </select>
+          <M3Select
+            variant="field"
+            value={String(selectedYear)}
+            onChange={(val) => setSelectedYear(parseInt(val, 10))}
+            ariaLabel="انتخاب سال شمسی"
+            options={availableYears.map((y) => ({
+              value: String(y),
+              label: `سال ${toPersianDigits(y)}`,
+            }))}
+          />
         </div>
 
         {/* Month Selector Grid */}
         <div className="flex flex-col gap-2">
           <label className="text-xs font-bold text-m3-on-surface">انتخاب ماه</label>
           <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
-            {/* All Year Button */}
             <button
               type="button"
               onClick={() => setSelectedMonth('all')}
@@ -168,7 +168,6 @@ export const TaskExportModal: React.FC<TaskExportModalProps> = ({
               کل سال
             </button>
 
-            {/* 12 Months */}
             {JALALI_MONTH_NAMES.map((name, index) => {
               const monthNum = index + 1;
               const isSelected = selectedMonth === monthNum;
@@ -194,7 +193,7 @@ export const TaskExportModal: React.FC<TaskExportModalProps> = ({
           </div>
         </div>
 
-        {/* Summary Card for Selected Month */}
+        {/* Summary Card */}
         <div className="p-4 rounded-2xl bg-m3-surface-container-low border border-m3-outline-variant/20 flex flex-col gap-2">
           <div className="flex items-center justify-between text-xs font-bold text-m3-on-surface">
             <span>
@@ -255,7 +254,6 @@ export const TaskExportModal: React.FC<TaskExportModalProps> = ({
           </div>
         </div>
 
-        {/* Success Alert */}
         {downloadSuccess && (
           <div className="flex items-center gap-2 p-3 rounded-2xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-xs font-bold">
             <Check className="w-4 h-4" />
@@ -263,7 +261,6 @@ export const TaskExportModal: React.FC<TaskExportModalProps> = ({
           </div>
         )}
 
-        {/* Zero tasks alert */}
         {targetTasks.length === 0 && (
           <div className="flex items-center gap-2 p-3 rounded-2xl bg-amber-500/15 text-amber-700 dark:text-amber-300 text-xs font-medium">
             <AlertCircle className="w-4 h-4" />
@@ -271,7 +268,6 @@ export const TaskExportModal: React.FC<TaskExportModalProps> = ({
           </div>
         )}
 
-        {/* Actions */}
         <div className="flex items-center justify-end gap-2 pt-2 border-t border-m3-outline-variant/20 mt-1">
           <button
             type="button"

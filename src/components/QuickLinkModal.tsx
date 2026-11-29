@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, Globe, Link2, Sparkles, Check } from 'lucide-react';
+import { sanitizeUrl } from '../utils/url';
 
 interface QuickLinkModalProps {
   isOpen: boolean;
@@ -7,7 +8,6 @@ interface QuickLinkModalProps {
   onSave: (data: { title: string; url: string }) => void;
 }
 
-// Popular suggestions to quickly add shortcuts
 const PRESET_SUGGESTIONS = [
   { title: 'گوگل', url: 'https://google.com' },
   { title: 'یوتیوب', url: 'https://youtube.com' },
@@ -25,17 +25,37 @@ export const QuickLinkModal: React.FC<QuickLinkModalProps> = ({
 }) => {
   const [title, setTitle] = useState('');
   const [url, setUrl] = useState('');
+  const [debouncedUrl, setDebouncedUrl] = useState('');
+  const [previewFailed, setPreviewFailed] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (isOpen) {
       setTitle('');
       setUrl('');
+      setDebouncedUrl('');
+      setPreviewFailed(false);
       setError('');
     }
   }, [isOpen]);
 
-  // Handle ESC key
+  // Debounce URL changes by 400ms before fetching favicon preview
+  useEffect(() => {
+    const trimmed = url.trim();
+    if (!trimmed) {
+      setDebouncedUrl('');
+      setPreviewFailed(false);
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      setDebouncedUrl(trimmed);
+      setPreviewFailed(false);
+    }, 400);
+
+    return () => clearTimeout(timer);
+  }, [url]);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -59,32 +79,31 @@ export const QuickLinkModal: React.FC<QuickLinkModalProps> = ({
       return;
     }
 
-    let formattedUrl = url.trim();
-    if (!/^https?:\/\//i.test(formattedUrl)) {
-      formattedUrl = `https://${formattedUrl}`;
+    const safeUrl = sanitizeUrl(url, true);
+    if (!safeUrl) {
+      setError('آدرس وب‌سایت معتبر نیست. فقط پروتکل‌های http و https مجاز هستند.');
+      return;
     }
 
     onSave({
       title: title.trim(),
-      url: formattedUrl,
+      url: safeUrl,
     });
     onClose();
   };
 
   const getFaviconPreview = (targetUrl: string) => {
+    const safeUrl = sanitizeUrl(targetUrl, true);
+    if (!safeUrl) return '';
     try {
-      let formatted = targetUrl.trim();
-      if (!/^https?:\/\//i.test(formatted)) {
-        formatted = `https://${formatted}`;
-      }
-      const parsed = new URL(formatted);
-      return `https://www.google.com/s2/favicons?domain=${parsed.hostname}&sz=64`;
+      const parsed = new URL(safeUrl);
+      return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(parsed.hostname)}&sz=64`;
     } catch {
       return '';
     }
   };
 
-  const previewIcon = url.trim() ? getFaviconPreview(url) : '';
+  const previewIcon = debouncedUrl ? getFaviconPreview(debouncedUrl) : '';
 
   return (
     <div
@@ -92,6 +111,9 @@ export const QuickLinkModal: React.FC<QuickLinkModalProps> = ({
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="quicklink-modal-title"
         className="w-full max-w-md bg-m3-surface-container rounded-3xl p-6 shadow-2xl border border-m3-outline-variant/30 flex flex-col gap-5 scale-in animate-scaleUp"
         onClick={(e) => e.stopPropagation()}
         dir="rtl"
@@ -103,7 +125,7 @@ export const QuickLinkModal: React.FC<QuickLinkModalProps> = ({
               <Globe className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-m3-on-surface">
+              <h3 id="quicklink-modal-title" className="text-base font-bold text-m3-on-surface">
                 افزودن میانبر جدید
               </h3>
               <p className="text-xs text-m3-on-surface-variant mt-0.5">
@@ -116,6 +138,7 @@ export const QuickLinkModal: React.FC<QuickLinkModalProps> = ({
             onClick={onClose}
             className="p-2 rounded-full hover:bg-m3-surface-container-high text-m3-on-surface-variant hover:text-m3-on-surface transition-colors"
             title="بستن"
+            aria-label="بستن"
           >
             <X className="w-5 h-5" />
           </button>
@@ -124,14 +147,12 @@ export const QuickLinkModal: React.FC<QuickLinkModalProps> = ({
         {/* Live Preview Card */}
         <div className="flex items-center gap-3 p-3 rounded-2xl bg-m3-surface-container-low border border-m3-outline-variant/20">
           <div className="w-11 h-11 rounded-full bg-m3-surface-container-high border border-m3-outline-variant/30 flex items-center justify-center shrink-0 overflow-hidden shadow-2xs">
-            {previewIcon ? (
+            {previewIcon && !previewFailed ? (
               <img
                 src={previewIcon}
                 alt="پیش‌نمایش"
                 className="w-5 h-5 rounded-full object-contain"
-                onError={(e) => {
-                  (e.target as HTMLElement).style.display = 'none';
-                }}
+                onError={() => setPreviewFailed(true)}
               />
             ) : (
               <Globe className="w-5 h-5 text-m3-on-surface-variant/60" />
@@ -149,7 +170,6 @@ export const QuickLinkModal: React.FC<QuickLinkModalProps> = ({
 
         {/* Form */}
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-          {/* Title Field */}
           <div className="flex flex-col gap-1.5">
             <label className="text-xs font-bold text-m3-on-surface">عنوان سایت</label>
             <input
@@ -165,7 +185,6 @@ export const QuickLinkModal: React.FC<QuickLinkModalProps> = ({
             />
           </div>
 
-          {/* URL Field */}
           <div className="flex flex-col gap-1.5">
             <label className="text-xs font-bold text-m3-on-surface">آدرس اینترنتی (URL)</label>
             <div className="relative">
@@ -184,7 +203,6 @@ export const QuickLinkModal: React.FC<QuickLinkModalProps> = ({
             </div>
           </div>
 
-          {/* Preset Suggestions */}
           <div className="flex flex-col gap-1.5 pt-1">
             <div className="flex items-center gap-1.5 text-[11px] font-semibold text-m3-on-surface-variant">
               <Sparkles className="w-3.5 h-3.5 text-m3-primary" />
@@ -208,14 +226,12 @@ export const QuickLinkModal: React.FC<QuickLinkModalProps> = ({
             </div>
           </div>
 
-          {/* Error Message */}
           {error && (
             <p className="text-xs font-medium text-m3-error bg-m3-error-container/40 px-3 py-1.5 rounded-xl">
               {error}
             </p>
           )}
 
-          {/* Actions */}
           <div className="flex items-center justify-end gap-2 pt-2 border-t border-m3-outline-variant/20 mt-1">
             <button
               type="button"

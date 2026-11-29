@@ -290,6 +290,62 @@ export function getCurrentWeekDays(): WeekDayItem[] {
   return result;
 }
 
+/**
+ * Adds or subtracts months from a Jalali date, clamping the day to the target month's length.
+ */
+export function addMonthsToJalali(date: JalaliDate, months: number): JalaliDate {
+  const totalMonths = date.year * 12 + (date.month - 1) + months;
+  const targetYear = Math.floor(totalMonths / 12);
+  const targetMonth = (totalMonths % 12) + 1;
+  const maxDay = getDaysInJalaliMonth(targetYear, targetMonth);
+  return {
+    year: targetYear,
+    month: targetMonth,
+    day: Math.min(date.day, maxDay),
+  };
+}
+
+/**
+ * Returns the previous Jalali year & month.
+ */
+export function getPrevJalaliMonth(year: number, month: number): { year: number; month: number } {
+  return month === 1 ? { year: year - 1, month: 12 } : { year, month: month - 1 };
+}
+
+/**
+ * Returns the next Jalali year & month.
+ */
+export function getNextJalaliMonth(year: number, month: number): { year: number; month: number } {
+  return month === 12 ? { year: year + 1, month: 1 } : { year, month: month + 1 };
+}
+
+/**
+ * Returns all days of the specified Jalali month as WeekDayItem[].
+ */
+export function getJalaliMonthDays(year: number, month: number): WeekDayItem[] {
+  const today = getTodayJalali();
+  const daysCount = getDaysInJalaliMonth(year, month);
+  const monthName = JALALI_MONTH_NAMES[month - 1] || '';
+  const result: WeekDayItem[] = [];
+
+  for (let day = 1; day <= daysCount; day++) {
+    const itemDate: JalaliDate = { year, month, day };
+    const dayIndex = getJalaliDayOfWeek(year, month, day);
+    result.push({
+      dayIndex,
+      name: PERSIAN_WEEK_DAYS[dayIndex],
+      shortName: PERSIAN_WEEK_DAYS_SHORT[dayIndex],
+      date: itemDate,
+      iso: formatJalaliDateISO(itemDate),
+      dayNumberFa: toPersianDigits(day),
+      monthName,
+      isToday: isSameJalaliDay(itemDate, today),
+    });
+  }
+
+  return result;
+}
+
 export interface CalendarOccasion {
   text: string;
   isHoliday: boolean;

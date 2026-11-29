@@ -53,7 +53,9 @@ export const App: React.FC = () => {
     addTask,
     updateTask,
     deleteTask,
+    deleteHabitSeries,
     restoreTask,
+    restoreTasks,
     toggleTask,
     getTasksCountForDate,
   } = useTasks();
@@ -92,6 +94,10 @@ export const App: React.FC = () => {
 
   const toggleThemeMode = () => {
     setSettings((prev) => {
+      if (prev.themeMode === 'system') {
+        const isCurrentlyDark = document.documentElement.classList.contains('dark');
+        return { ...prev, themeMode: isCurrentlyDark ? 'light' : 'dark' };
+      }
       const nextMode = prev.themeMode === 'dark' ? 'light' : 'dark';
       return { ...prev, themeMode: nextMode };
     });
@@ -161,21 +167,26 @@ export const App: React.FC = () => {
             onAddTask={addTask}
             onUpdateTask={updateTask}
             onDeleteTask={deleteTask}
+            onDeleteHabitSeries={deleteHabitSeries}
             onRestoreTask={restoreTask}
+            onRestoreTasks={restoreTasks}
             onToggleTask={toggleTask}
           />
         </main>
       </div>
 
       {/* Minimal Footer */}
-      <footer className="w-full text-center py-4 text-xs text-m3-on-surface-variant/70 flex items-center justify-center gap-2">
+      <footer
+        dir="ltr"
+        className="w-full text-center py-4 text-xs text-m3-on-surface-variant/70 flex items-center justify-center gap-1.5 font-sans tracking-wide"
+      >
         <span className="text-sm font-black text-m3-primary select-none">
-          کارام
+          KARAM
         </span>
-        <span>•</span>
-        <span>بر پایه متریال دیزاین ۳ (Material You)</span>
-        <span>•</span>
-        <span>کاملاً آفلاین و سریع</span>
+        <span>by</span>
+        <span className="font-bold text-m3-on-surface-variant">
+          forMEHRANP
+        </span>
       </footer>
 
       {/* Calendar Pop-up Dialog */}

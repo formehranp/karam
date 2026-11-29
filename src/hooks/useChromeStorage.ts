@@ -8,27 +8,34 @@ const isChromeStorageAvailable = (): boolean => {
   );
 };
 
+function mergeWithInitial<T>(incoming: unknown, initial: T): T {
+  if (
+    typeof initial === 'object' &&
+    initial !== null &&
+    !Array.isArray(initial) &&
+    typeof incoming === 'object' &&
+    incoming !== null &&
+    !Array.isArray(incoming)
+  ) {
+    return { ...initial, ...(incoming as Partial<T>) };
+  }
+  return (incoming !== undefined ? incoming : initial) as T;
+}
+
 export function useChromeStorage<T>(
   key: string,
   initialValue: T
 ): [T, (valOrUpdater: T | ((prev: T) => T)) => void, boolean] {
+  const initialValueRef = useRef<T>(initialValue);
+  initialValueRef.current = initialValue;
+
   const [value, setValue] = useState<T>(() => {
     if (!isChromeStorageAvailable()) {
       try {
         const item = window.localStorage.getItem(key);
         if (item) {
           const parsed = JSON.parse(item);
-          if (
-            typeof initialValue === 'object' &&
-            initialValue !== null &&
-            !Array.isArray(initialValue) &&
-            typeof parsed === 'object' &&
-            parsed !== null &&
-            !Array.isArray(parsed)
-          ) {
-            return { ...initialValue, ...parsed };
-          }
-          return parsed as T;
+          return mergeWithInitial(parsed, initialValue);
         }
         return initialValue;
       } catch (e) {
@@ -50,31 +57,22 @@ export function useChromeStorage<T>(
       chrome.storage.local.get([key], (result) => {
         if (!isMounted) return;
         if (!chrome.runtime.lastError && result[key] !== undefined) {
-          const val = result[key];
-          if (
-            typeof initialValue === 'object' &&
-            initialValue !== null &&
-            !Array.isArray(initialValue) &&
-            typeof val === 'object' &&
-            val !== null &&
-            !Array.isArray(val)
-          ) {
-            setValue({ ...initialValue, ...val });
-          } else {
-            setValue(val);
-          }
+          const merged = mergeWithInitial(result[key], initialValueRef.current);
+          valueRef.current = merged;
+          setValue(merged);
         }
         setIsLoaded(true);
       });
 
-      // 2. React to external updates in chrome.storage
+      // React to external updates in chrome.storage and merge objects with initialValue
       const handleStorageChanged = (
         changes: { [key: string]: chrome.storage.StorageChange },
         areaName: string
       ) => {
         if (areaName === 'local' && changes[key]) {
-          const newVal = changes[key].newValue !== undefined ? changes[key].newValue : initialValue;
-          setValue(newVal);
+          const merged = mergeWithInitial(changes[key].newValue, initialValueRef.current);
+          valueRef.current = merged;
+          setValue(merged);
         }
       };
 
@@ -88,7 +86,10 @@ export function useChromeStorage<T>(
       const handleStorage = (event: StorageEvent) => {
         if (event.key === key && event.newValue !== null) {
           try {
-            setValue(JSON.parse(event.newValue) as T);
+            const parsed = JSON.parse(event.newValue);
+            const merged = mergeWithInitial(parsed, initialValueRef.current);
+            valueRef.current = merged;
+            setValue(merged);
           } catch (e) {
             console.error('Failed to parse storage event value', e);
           }
@@ -103,31 +104,31 @@ export function useChromeStorage<T>(
     }
   }, [key]);
 
-  // Setter function supporting direct value or functional updater
+  // Pure setter: computes next value from valueRef before calling setValue and persisting to storage
   const updateValue = useCallback(
     (valOrUpdater: T | ((prev: T) => T)) => {
-      setValue((currentVal) => {
-        const resolvedValue =
-          typeof valOrUpdater === 'function'
-            ? (valOrUpdater as (prev: T) => T)(currentVal)
-            : valOrUpdater;
+      const currentVal = valueRef.current;
+      const resolvedValue =
+        typeof valOrUpdater === 'function'
+          ? (valOrUpdater as (prev: T) => T)(currentVal)
+          : valOrUpdater;
 
-        if (isChromeStorageAvailable()) {
-          chrome.storage.local.set({ [key]: resolvedValue }, () => {
-            if (chrome.runtime.lastError) {
-              console.error(`chrome.storage.local.set error for ${key}:`, chrome.runtime.lastError);
-            }
-          });
-        } else {
-          try {
-            window.localStorage.setItem(key, JSON.stringify(resolvedValue));
-          } catch (e) {
-            console.error(`localStorage.setItem error for ${key}:`, e);
+      valueRef.current = resolvedValue;
+      setValue(resolvedValue);
+
+      if (isChromeStorageAvailable()) {
+        chrome.storage.local.set({ [key]: resolvedValue }, () => {
+          if (chrome.runtime.lastError) {
+            console.error(`chrome.storage.local.set error for ${key}:`, chrome.runtime.lastError);
           }
+        });
+      } else {
+        try {
+          window.localStorage.setItem(key, JSON.stringify(resolvedValue));
+        } catch (e) {
+          console.error(`localStorage.setItem error for ${key}:`, e);
         }
-
-        return resolvedValue;
-      });
+      }
     },
     [key]
   );

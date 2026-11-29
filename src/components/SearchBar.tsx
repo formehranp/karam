@@ -44,7 +44,7 @@ export const SearchBar: React.FC = () => {
           <button
             type="button"
             onClick={() => setQuery('')}
-            className="p-1 rounded-full text-m3-on-surface-variant hover:text-m3-on-surface hover:bg-m3-surface-container-highest transition-colors mr-1"
+            className="p-1.5 rounded-full text-m3-on-surface-variant hover:text-m3-on-surface hover:bg-m3-surface-container-highest transition-colors mr-1"
             title="پاک کردن"
           >
             <X className="w-4 h-4" />
@@ -53,7 +53,7 @@ export const SearchBar: React.FC = () => {
 
         <button
           type="submit"
-          className="p-2 mr-1 rounded-full bg-m3-primary text-m3-on-primary hover:opacity-90 active:scale-95 transition-all shadow-sm flex items-center justify-center"
+          className="p-2.5 mr-1 rounded-full bg-m3-primary text-m3-on-primary hover:opacity-90 active:scale-95 transition-all shadow-sm flex items-center justify-center"
           title="جستجو"
           aria-label="جستجو"
         >

@@ -7,8 +7,9 @@ import {
   ChevronRight,
   ChevronLeft,
   Sparkles,
+  Repeat,
 } from 'lucide-react';
-import { Task, TaskPriority, TaskCategory, JalaliDate } from '../types';
+import { Task, TaskPriority, TaskCategory, TaskRecurrence, JalaliDate } from '../types';
 import { WheelTimePicker } from './WheelTimePicker';
 import {
   formatJalaliDateISO,
@@ -32,6 +33,7 @@ interface TaskModalProps {
     reminderTime?: string;
     priority: TaskPriority;
     category: TaskCategory;
+    recurrence: TaskRecurrence;
   }) => void;
   initialTask?: Task | null;
   defaultDate: JalaliDate;
@@ -52,6 +54,13 @@ const CATEGORIES: { value: TaskCategory; label: string }[] = [
   { value: 'other', label: 'متفرقه' },
 ];
 
+const RECURRENCES: { value: TaskRecurrence; label: string }[] = [
+  { value: 'none', label: 'یک‌بار' },
+  { value: 'daily', label: 'عادت روزانه' },
+  { value: 'weekly', label: 'عادت هفتگی' },
+  { value: 'monthly', label: 'عادت ماهانه' },
+];
+
 export const TaskModal: React.FC<TaskModalProps> = ({
   isOpen,
   onClose,
@@ -63,19 +72,16 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const today = getTodayJalali();
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  
-  // Date Picker State
+
   const [selectedJalali, setSelectedJalali] = useState<JalaliDate>(defaultDate || today);
   const [showDatePicker, setShowDatePicker] = useState(false);
 
-  // Time Picker State
-  const [reminderTime, setReminderTime] = useState<string>(''); // HH:mm or ''
-
+  const [reminderTime, setReminderTime] = useState<string>('');
   const [priority, setPriority] = useState<TaskPriority>('medium');
   const [category, setCategory] = useState<TaskCategory>('personal');
+  const [recurrence, setRecurrence] = useState<TaskRecurrence>('none');
   const [error, setError] = useState('');
 
-  // Sync state on open
   useEffect(() => {
     if (isOpen) {
       if (initialTask) {
@@ -86,6 +92,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
         setReminderTime(initialTask.reminderTime || '');
         setPriority(initialTask.priority);
         setCategory(initialTask.category);
+        setRecurrence(initialTask.recurrence || 'none');
       } else {
         setTitle('');
         setDescription('');
@@ -93,13 +100,13 @@ export const TaskModal: React.FC<TaskModalProps> = ({
         setReminderTime('');
         setPriority('medium');
         setCategory('personal');
+        setRecurrence('none');
       }
       setShowDatePicker(false);
       setError('');
     }
   }, [isOpen, initialTask, defaultDate]);
 
-  // Escape key handler
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && isOpen) {
@@ -112,18 +119,9 @@ export const TaskModal: React.FC<TaskModalProps> = ({
 
   if (!isOpen) return null;
 
-  // Preset Date handlers
-  const setDateToday = () => {
-    setSelectedJalali(today);
-  };
-
-  const setDateTomorrow = () => {
-    setSelectedJalali(addDaysToJalali(today, 1));
-  };
-
-  const setDateDayAfterTomorrow = () => {
-    setSelectedJalali(addDaysToJalali(today, 2));
-  };
+  const setDateToday = () => setSelectedJalali(today);
+  const setDateTomorrow = () => setSelectedJalali(addDaysToJalali(today, 1));
+  const setDateDayAfterTomorrow = () => setSelectedJalali(addDaysToJalali(today, 2));
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -140,32 +138,42 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       reminderTime: reminderTime.trim() || undefined,
       priority,
       category,
+      recurrence,
     });
 
     onClose();
   };
 
-  // Calendar numbers for the month selector
   const daysInCurrentMonth = getDaysInJalaliMonth(selectedJalali.year, selectedJalali.month);
   const daysArray = Array.from({ length: daysInCurrentMonth }, (_, i) => i + 1);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fadeIn">
-      <div className="w-full max-w-lg bg-m3-surface-container rounded-3xl border border-m3-outline-variant/30 shadow-m3-3 overflow-hidden flex flex-col max-h-[92vh]">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fadeIn"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="task-modal-title"
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-lg bg-m3-surface-container rounded-3xl border border-m3-outline-variant/30 shadow-m3-3 overflow-hidden flex flex-col max-h-[92vh]"
+      >
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-m3-outline-variant/20 bg-m3-surface-container">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-full bg-m3-primary-container text-m3-on-primary-container flex items-center justify-center">
               <Sparkles className="w-4 h-4" />
             </div>
-            <h3 className="text-base font-bold text-m3-on-surface">
+            <h3 id="task-modal-title" className="text-base font-bold text-m3-on-surface">
               {initialTask ? 'ویرایش کار روزانه' : 'افزودن کار روزانه جدید'}
             </h3>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-full text-m3-on-surface-variant hover:bg-m3-surface-container-highest transition-colors"
+            className="p-2 rounded-full text-m3-on-surface-variant hover:bg-m3-surface-container-highest transition-colors"
             title="بستن"
+            aria-label="بستن"
           >
             <X className="w-5 h-5" />
           </button>
@@ -180,7 +188,6 @@ export const TaskModal: React.FC<TaskModalProps> = ({
             </div>
           )}
 
-          {/* Title */}
           <div>
             <label className="block text-xs font-semibold text-m3-on-surface-variant mb-1.5">
               عنوان کار *
@@ -198,7 +205,6 @@ export const TaskModal: React.FC<TaskModalProps> = ({
             />
           </div>
 
-          {/* Description */}
           <div>
             <label className="block text-xs font-semibold text-m3-on-surface-variant mb-1.5">
               توضیحات یا یادداشت (اختیاری)
@@ -212,7 +218,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
             />
           </div>
 
-          {/* SECTION: Modern Minimal Date Selector */}
+          {/* Date Selector */}
           <div className="p-3.5 rounded-2xl bg-m3-surface-container-low border border-m3-outline-variant/20 space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-m3-on-surface flex items-center gap-1.5">
@@ -232,7 +238,6 @@ export const TaskModal: React.FC<TaskModalProps> = ({
               </button>
             </div>
 
-            {/* Quick Date Presets */}
             <div className="flex items-center flex-wrap gap-1.5">
               <button
                 type="button"
@@ -271,10 +276,8 @@ export const TaskModal: React.FC<TaskModalProps> = ({
               </button>
             </div>
 
-            {/* Collapsible Minimal Jalali Day/Month Picker */}
             {showDatePicker && (
               <div className="pt-3 border-t border-m3-outline-variant/20 space-y-2.5 animate-fadeIn">
-                {/* Month navigation */}
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-m3-on-surface">
                     {JALALI_MONTH_NAMES[selectedJalali.month - 1]} {toPersianDigits(selectedJalali.year)}
@@ -307,7 +310,6 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                   </div>
                 </div>
 
-                {/* Days Grid */}
                 <div className="grid grid-cols-7 gap-1 text-center">
                   {daysArray.map((d) => {
                     const isSelected = selectedJalali.day === d;
@@ -337,7 +339,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
             )}
           </div>
 
-          {/* SECTION: Modern Drum Wheel Time Picker (Matching Screenshot) */}
+          {/* Drum Wheel Time Picker */}
           <div className="p-3.5 rounded-2xl bg-m3-surface-container-low border border-m3-outline-variant/20 space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-m3-on-surface flex items-center gap-1.5">
@@ -367,7 +369,6 @@ export const TaskModal: React.FC<TaskModalProps> = ({
               )}
             </div>
 
-            {/* Drum Wheel Time Picker */}
             {reminderTime ? (
               <div className="flex flex-col items-center justify-center pt-1 border-t border-m3-outline-variant/20 animate-fadeIn">
                 <WheelTimePicker
@@ -410,7 +411,6 @@ export const TaskModal: React.FC<TaskModalProps> = ({
             )}
           </div>
 
-          {/* Priority */}
           <div>
             <label className="block text-xs font-semibold text-m3-on-surface-variant mb-1.5">
               اولویت
@@ -436,7 +436,6 @@ export const TaskModal: React.FC<TaskModalProps> = ({
             </div>
           </div>
 
-          {/* Category */}
           <div>
             <label className="block text-xs font-semibold text-m3-on-surface-variant mb-1.5">
               دسته‌بندی
@@ -462,7 +461,37 @@ export const TaskModal: React.FC<TaskModalProps> = ({
             </div>
           </div>
 
-          {/* Footer Actions */}
+          <div>
+            <label className="flex items-center gap-1.5 text-xs font-semibold text-m3-on-surface-variant mb-1.5">
+              <Repeat className="w-3.5 h-3.5 text-m3-primary" />
+              <span>تکرار (عادت)</span>
+            </label>
+            <div className="flex flex-wrap gap-2">
+              {RECURRENCES.map((r) => {
+                const isSelected = recurrence === r.value;
+                return (
+                  <button
+                    key={r.value}
+                    type="button"
+                    onClick={() => setRecurrence(r.value)}
+                    className={`text-xs font-medium px-3.5 py-1.5 rounded-full border transition-all ${
+                      isSelected
+                        ? 'bg-m3-primary text-m3-on-primary border-m3-primary font-bold'
+                        : 'border-m3-outline-variant/30 text-m3-on-surface-variant hover:bg-m3-surface-container-high'
+                    }`}
+                  >
+                    {r.label}
+                  </button>
+                );
+              })}
+            </div>
+            {recurrence !== 'none' && (
+              <p className="text-[11px] text-m3-on-surface-variant mt-1.5">
+                با ثبت این عادت، نوبت‌های آینده به‌صورت خودکار در روزها، هفته‌ها یا ماه‌های بعدی ایجاد می‌شوند.
+              </p>
+            )}
+          </div>
+
           <div className="pt-3 flex items-center justify-end gap-2 border-t border-m3-outline-variant/20">
             <button
               type="button"
