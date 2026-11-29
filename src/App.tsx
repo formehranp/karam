@@ -152,6 +152,23 @@ export const App: React.FC = () => {
           root.classList.remove('dark');
         }
       }
+
+      // Sync PWA title bar / status bar color with active surface background
+      const surfaceRgb = getComputedStyle(root)
+        .getPropertyValue('--m3-surface')
+        .trim()
+        .split(/\s+/)
+        .map(Number);
+      if (surfaceRgb.length === 3 && surfaceRgb.every((n) => !Number.isNaN(n))) {
+        const hex = `#${surfaceRgb.map((n) => n.toString(16).padStart(2, '0')).join('')}`;
+        let metaThemeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+        if (!metaThemeColor) {
+          metaThemeColor = document.createElement('meta');
+          metaThemeColor.name = 'theme-color';
+          document.head.appendChild(metaThemeColor);
+        }
+        metaThemeColor.content = hex;
+      }
     };
 
     applyTheme();
