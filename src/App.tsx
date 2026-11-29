@@ -319,8 +319,6 @@ export const App: React.FC = () => {
           onOpenCalendar={() => setIsCalendarOpen(true)}
           user={user}
           syncStatus={syncStatus}
-          isAuthLoading={isAuthLoading}
-          onSignInWithGoogle={handleGoogleSignIn}
         />
 
         {/* Quick Search Bar */}
