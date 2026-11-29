@@ -9,6 +9,9 @@ import {
   Check,
   AlertCircle,
   CloudSun,
+  Cloud,
+  RefreshCw,
+  LogOut,
 } from 'lucide-react';
 import {
   UserSettings,
@@ -19,10 +22,13 @@ import {
   TaskCategory,
   TaskRecurrence,
   QuickLink,
+  SyncStatus,
 } from '../types';
+import { AuthUser } from '../services/auth';
+import { isSupabaseConfigured } from '../lib/supabase';
 import { IRAN_CITIES } from '../utils/weather';
 import { sanitizeUrl } from '../utils/url';
-import { formatJalaliDateISO, getTodayJalali } from '../utils/jalali';
+import { formatJalaliDateISO, getTodayJalali, toPersianDigits } from '../utils/jalali';
 import { M3Select } from './M3Select';
 
 const MAX_IMPORT_SIZE_BYTES = 5 * 1024 * 1024; // 5MB
@@ -117,6 +123,14 @@ function sanitizeImportedTasks(rawTasks: unknown[]): Task[] {
       ...(habitSeriesId ? { habitSeriesId } : {}),
       completed,
       createdAt,
+      updatedAt:
+        typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt) && raw.updatedAt > 0
+          ? raw.updatedAt
+          : createdAt,
+      deletedAt:
+        typeof raw.deletedAt === 'number' && Number.isFinite(raw.deletedAt) && raw.deletedAt > 0
+          ? raw.deletedAt
+          : null,
     });
   });
 
@@ -205,6 +219,14 @@ interface SettingsModalProps {
   onUpdateSettings: (updates: Partial<UserSettings>) => void;
   tasks: Task[];
   onImportAll: (data: { tasks: Task[]; settings: Partial<UserSettings> }) => void;
+  user?: AuthUser | null;
+  syncStatus?: SyncStatus;
+  lastSyncedAt?: number | null;
+  isAuthLoading?: boolean;
+  authError?: string | null;
+  onSignInWithGoogle?: () => void;
+  onSyncNow?: () => void;
+  onSignOut?: (clearLocalTasks: boolean) => void;
 }
 
 const COLOR_THEMES: { id: ColorTheme; label: string; previewClass: string }[] = [
@@ -250,10 +272,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onUpdateSettings,
   tasks,
   onImportAll,
+  user = null,
+  syncStatus = 'idle',
+  lastSyncedAt = null,
+  isAuthLoading = false,
+  authError = null,
+  onSignInWithGoogle,
+  onSyncNow,
+  onSignOut,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [importStatus, setImportStatus] = useState<string>('');
   const [isError, setIsError] = useState(false);
+  const [showSignOutOptions, setShowSignOutOptions] = useState(false);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -381,6 +412,183 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <span>{importStatus}</span>
             </div>
           )}
+
+          {/* Account & Cloud Sync Section */}
+          <div className="space-y-3 p-4 rounded-2xl bg-m3-surface-container-lowest border border-m3-outline-variant/30">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 text-xs font-bold text-m3-on-surface">
+                <Cloud className="w-4 h-4 text-m3-primary" />
+                <span>حساب کاربری و همگام‌سازی ابری</span>
+              </div>
+              {user && (
+                <span
+                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                    syncStatus === 'syncing'
+                      ? 'bg-m3-primary-container text-m3-on-primary-container'
+                      : syncStatus === 'offline' || syncStatus === 'error'
+                      ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                      : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                  }`}
+                >
+                  {syncStatus === 'syncing'
+                    ? 'در حال همگام‌سازی...'
+                    : syncStatus === 'offline'
+                    ? 'آفلاین'
+                    : syncStatus === 'error'
+                    ? 'خطا در همگام‌سازی'
+                    : 'همگام‌سازی‌شده'}
+                </span>
+              )}
+            </div>
+
+            {authError && (
+              <div className="p-2.5 rounded-xl bg-m3-error-container text-m3-on-error-container text-[11px] font-medium flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                <span>{authError}</span>
+              </div>
+            )}
+
+            {user ? (
+              <div className="space-y-3">
+                <div className="flex items-center gap-3">
+                  {user.user_metadata?.avatar_url ? (
+                    <img
+                      src={user.user_metadata.avatar_url as string}
+                      alt="آواتار کاربر"
+                      className="w-10 h-10 rounded-full object-cover border border-m3-outline-variant/30"
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    <div className="w-10 h-10 rounded-full bg-m3-primary text-m3-on-primary flex items-center justify-center font-bold text-sm">
+                      {Array.from(
+                        ((user.user_metadata?.full_name as string | undefined) ||
+                          user.email ||
+                          'ک'
+                        ).trim()
+                      )[0]?.toUpperCase()}
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-bold text-m3-on-surface truncate">
+                      {(user.user_metadata?.full_name as string | undefined) || 'کاربر گوگل'}
+                    </p>
+                    <p className="text-[11px] text-m3-on-surface-variant truncate" dir="ltr">
+                      {user.email}
+                    </p>
+                    <p className="text-[10px] text-m3-on-surface-variant/80 mt-0.5">
+                      آخرین همگام‌سازی:{' '}
+                      {lastSyncedAt
+                        ? toPersianDigits(
+                            new Date(lastSyncedAt).toLocaleTimeString('fa-IR', {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })
+                          )
+                        : 'هنوز انجام نشده'}
+                    </p>
+                  </div>
+                </div>
+
+                {!showSignOutOptions ? (
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={onSyncNow}
+                      disabled={syncStatus === 'syncing'}
+                      className="flex items-center justify-center gap-2 py-2 px-3 rounded-xl bg-m3-primary-container text-m3-on-primary-container hover:opacity-90 text-xs font-bold transition-all disabled:opacity-60"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`}
+                      />
+                      <span>همگام‌سازی اکنون</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowSignOutOptions(true)}
+                      className="flex items-center justify-center gap-2 py-2 px-3 rounded-xl bg-m3-surface-container-high hover:bg-m3-error-container hover:text-m3-on-error-container text-xs font-bold text-m3-on-surface transition-all"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span>خروج از حساب</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="p-3 rounded-2xl bg-m3-surface-container-low border border-m3-outline-variant/30 space-y-2 animate-fadeIn">
+                    <p className="text-[11px] font-bold text-m3-on-surface">
+                      وضعیت تسک‌های ذخیره شده روی این دستگاه هنگام خروج:
+                    </p>
+                    <div className="flex flex-col gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowSignOutOptions(false);
+                          onSignOut?.(false);
+                        }}
+                        className="w-full py-2 px-3 rounded-xl bg-m3-surface-container-lowest hover:bg-m3-surface-container-high border border-m3-outline-variant/30 text-xs font-bold text-m3-on-surface text-right transition-all"
+                      >
+                        حفظ تسک‌ها روی این دستگاه
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowSignOutOptions(false);
+                          onSignOut?.(true);
+                        }}
+                        className="w-full py-2 px-3 rounded-xl bg-m3-error text-m3-on-error hover:opacity-90 text-xs font-bold text-right transition-all"
+                      >
+                        پاک کردن تسک‌های این دستگاه
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowSignOutOptions(false)}
+                        className="self-end px-3 py-1 text-[11px] font-semibold text-m3-on-surface-variant hover:underline"
+                      >
+                        انصراف
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                <p className="text-[11px] text-m3-on-surface-variant leading-relaxed">
+                  در حال استفاده از حالت مهمان (ذخیره محلی) هستید. برای پشتیبان‌گیری خودکار و همگام‌سازی بین دستگاه‌ها وارد شوید.
+                </p>
+                {!isSupabaseConfigured ? (
+                  <p className="text-[11px] text-amber-600 dark:text-amber-400 font-medium">
+                    تنظیمات Supabase در متغیرهای محیطی تعریف نشده است؛ حالت آفلاین/مهمان فعال است.
+                  </p>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onSignInWithGoogle}
+                    disabled={isAuthLoading}
+                    className="w-full flex items-center justify-center gap-2.5 py-2.5 px-4 rounded-2xl bg-m3-surface-container-high hover:bg-m3-surface-container-highest border border-m3-outline-variant/30 text-xs font-bold text-m3-on-surface transition-all disabled:opacity-60"
+                  >
+                    <svg className="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                      <path
+                        fill="#4285F4"
+                        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+                      />
+                      <path
+                        fill="#34A853"
+                        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+                      />
+                      <path
+                        fill="#FBBC05"
+                        d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+                      />
+                      <path
+                        fill="#EA4335"
+                        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+                      />
+                    </svg>
+                    <span>{isAuthLoading ? 'در حال اتصال به گوگل...' : 'ورود با گوگل'}</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
 
           {/* Theme Mode Section */}
           <div className="space-y-2">

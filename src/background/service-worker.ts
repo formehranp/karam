@@ -40,7 +40,7 @@ async function updateExtensionBadge(): Promise<void> {
     const todayISO = getTodayTehranJalaliISO();
 
     const pendingToday = tasks.filter(
-      (task) => task.dueDate === todayISO && !task.completed
+      (task) => !task.deletedAt && task.dueDate === todayISO && !task.completed
     );
 
     const count = pendingToday.length;
@@ -72,7 +72,7 @@ function scheduleTaskAlarms(): Promise<void> {
       }
 
       for (const task of tasks) {
-        if (task.completed || !task.reminderTime || !task.dueDate) continue;
+        if (task.deletedAt || task.completed || !task.reminderTime || !task.dueDate) continue;
 
         const jalaliDate = parseJalaliDateString(task.dueDate);
         const greg = jalaliToGregorian(
@@ -131,7 +131,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
       const tasks: Task[] = (result.tasks as Task[]) || [];
       const task = tasks.find((t) => t.id === taskId);
 
-      if (task && !task.completed) {
+      if (task && !task.deletedAt && !task.completed) {
         chrome.notifications.create(`notify-${task.id}-${Date.now()}`, {
           type: 'basic',
           iconUrl: chrome.runtime.getURL('icons/icon-128.png'),

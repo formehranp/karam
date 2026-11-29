@@ -16,7 +16,11 @@ export interface Task {
   habitSeriesId?: string;
   completed: boolean;
   createdAt: number;
+  updatedAt?: number;
+  deletedAt?: number | null;
 }
+
+export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'offline' | 'error';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 

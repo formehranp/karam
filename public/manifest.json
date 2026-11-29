@@ -14,7 +14,8 @@
   "permissions": [
     "storage",
     "alarms",
-    "notifications"
+    "notifications",
+    "identity"
   ],
   "action": {
     "default_title": "کارام - وظایف امروز",

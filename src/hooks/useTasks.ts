@@ -76,8 +76,9 @@ function generateFutureHabitTasks(
     existingTasks
       .filter(
         (t) =>
-          (t.habitSeriesId && t.habitSeriesId === seriesId) ||
-          (t.title === anchor.title && t.recurrence === recurrence)
+          !t.deletedAt &&
+          ((t.habitSeriesId && t.habitSeriesId === seriesId) ||
+            (t.title === anchor.title && t.recurrence === recurrence))
       )
       .map((t) => t.dueDate)
   );
@@ -103,6 +104,8 @@ function generateFutureHabitTasks(
       habitSeriesId: seriesId,
       completed: false,
       createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
     });
   }
 
@@ -110,9 +113,12 @@ function generateFutureHabitTasks(
 }
 
 export function useTasks() {
-  const [tasks, setTasks, isLoaded] = useChromeStorage<Task[]>('tasks', DEFAULT_TASKS);
-  const tasksRef = useRef<Task[]>(tasks);
-  tasksRef.current = tasks;
+  const [allTasks, setAllTasks, isLoaded] = useChromeStorage<Task[]>('tasks', DEFAULT_TASKS);
+  const allTasksRef = useRef<Task[]>(allTasks);
+  allTasksRef.current = allTasks;
+
+  // UI only displays active (non-soft-deleted) tasks
+  const tasks = useMemo(() => allTasks.filter((t) => !t.deletedAt), [allTasks]);
 
   const [todayISO, setTodayISO] = useState<string>(() =>
     formatJalaliDateISO(getTodayJalali())
@@ -168,9 +174,11 @@ export function useTasks() {
         ...(seriesId ? { recurrence, habitSeriesId: seriesId } : {}),
         completed: false,
         createdAt: now,
+        updatedAt: now,
+        deletedAt: null,
       };
 
-      setTasks((prev) => {
+      setAllTasks((prev) => {
         if (recurrence === 'none') {
           return [newTask, ...prev];
         }
@@ -179,12 +187,13 @@ export function useTasks() {
       });
       return newTask;
     },
-    [setTasks, todayISO]
+    [setAllTasks, todayISO]
   );
 
   const updateTask = useCallback(
     (id: string, updates: Partial<Task>) => {
-      setTasks((prev) => {
+      const now = Date.now();
+      setAllTasks((prev) => {
         const target = prev.find((t) => t.id === id);
         if (!target) return prev;
 
@@ -196,12 +205,13 @@ export function useTasks() {
           nextRecurrence !== 'none'
             ? target.habitSeriesId ||
               updates.habitSeriesId ||
-              `habit-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`
+              `habit-${now}-${Math.random().toString(36).substring(2, 6)}`
             : undefined;
 
         const updatedTarget: Task = {
           ...target,
           ...updates,
+          updatedAt: now,
           ...(nextRecurrence === 'none'
             ? { recurrence: undefined, habitSeriesId: undefined }
             : { recurrence: nextRecurrence, habitSeriesId: seriesId }),
@@ -209,15 +219,17 @@ export function useTasks() {
 
         let nextList = prev.map((t) => (t.id === id ? updatedTarget : t));
 
-        // If recurrence changed, clean up future uncompleted occurrences of the old series and regenerate if needed
+        // If recurrence changed, soft-delete future uncompleted occurrences of the old series and regenerate if needed
         if (recurrenceChanged) {
           if (target.habitSeriesId) {
-            nextList = nextList.filter(
-              (t) =>
-                t.id === id ||
-                t.habitSeriesId !== target.habitSeriesId ||
-                t.completed ||
-                t.dueDate <= updatedTarget.dueDate
+            nextList = nextList.map((t) =>
+              t.id !== id &&
+              !t.deletedAt &&
+              t.habitSeriesId === target.habitSeriesId &&
+              !t.completed &&
+              t.dueDate > updatedTarget.dueDate
+                ? { ...t, deletedAt: now, updatedAt: now }
+                : t
             );
           }
 
@@ -230,18 +242,19 @@ export function useTasks() {
         return nextList;
       });
     },
-    [setTasks]
+    [setAllTasks]
   );
 
   const toggleTask = useCallback(
     (id: string) => {
-      setTasks((prev) => {
+      const now = Date.now();
+      setAllTasks((prev) => {
         const target = prev.find((t) => t.id === id);
         if (!target) return prev;
 
         const nextCompleted = !target.completed;
         const updated = prev.map((t) =>
-          t.id === id ? { ...t, completed: nextCompleted } : t
+          t.id === id ? { ...t, completed: nextCompleted, updatedAt: now } : t
         );
 
         // If a recurring habit was just completed, auto-schedule its next occurrence
@@ -261,6 +274,7 @@ export function useTasks() {
 
           const alreadyScheduled = updated.some(
             (t) =>
+              !t.deletedAt &&
               !t.completed &&
               t.dueDate === nextDueISO &&
               ((t.habitSeriesId && t.habitSeriesId === seriesId) ||
@@ -269,7 +283,7 @@ export function useTasks() {
 
           if (!alreadyScheduled) {
             const nextTask: Task = {
-              id: 'task-' + Date.now() + '-' + Math.random().toString(36).substring(2, 7),
+              id: `task-${now}-${Math.random().toString(36).substring(2, 7)}`,
               title: target.title,
               description: target.description,
               dueDate: nextDueISO,
@@ -279,7 +293,9 @@ export function useTasks() {
               recurrence: target.recurrence,
               habitSeriesId: seriesId,
               completed: false,
-              createdAt: Date.now(),
+              createdAt: now,
+              updatedAt: now,
+              deletedAt: null,
             };
             return [nextTask, ...updated];
           }
@@ -288,58 +304,82 @@ export function useTasks() {
         return updated;
       });
     },
-    [setTasks]
+    [setAllTasks]
   );
 
   const deleteTask = useCallback(
     (id: string): Task | undefined => {
-      const deleted = tasksRef.current.find((t) => t.id === id);
-      if (deleted) {
-        setTasks((prev) => prev.filter((t) => t.id !== id));
+      const target = allTasksRef.current.find((t) => t.id === id && !t.deletedAt);
+      if (target) {
+        const now = Date.now();
+        setAllTasks((prev) =>
+          prev.map((t) =>
+            t.id === id ? { ...t, deletedAt: now, updatedAt: now } : t
+          )
+        );
       }
-      return deleted;
+      return target;
     },
-    [setTasks]
+    [setAllTasks]
   );
 
   const deleteHabitSeries = useCallback(
     (target: Task): Task[] => {
       const matchesSeries = (t: Task) =>
-        target.habitSeriesId
+        !t.deletedAt &&
+        (target.habitSeriesId
           ? t.habitSeriesId === target.habitSeriesId
           : t.id === target.id ||
-            (t.title === target.title && t.recurrence === target.recurrence);
+            (t.title === target.title && t.recurrence === target.recurrence));
 
-      const deletedList = tasksRef.current.filter(matchesSeries);
+      const deletedList = allTasksRef.current.filter(matchesSeries);
       if (deletedList.length > 0) {
+        const now = Date.now();
         const deletedIds = new Set(deletedList.map((t) => t.id));
-        setTasks((prev) => prev.filter((t) => !deletedIds.has(t.id)));
+        setAllTasks((prev) =>
+          prev.map((t) =>
+            deletedIds.has(t.id) ? { ...t, deletedAt: now, updatedAt: now } : t
+          )
+        );
       }
       return deletedList;
     },
-    [setTasks]
+    [setAllTasks]
   );
 
   const restoreTask = useCallback(
     (task: Task) => {
-      setTasks((prev) => {
-        if (prev.some((t) => t.id === task.id)) return prev;
-        return [task, ...prev];
+      const now = Date.now();
+      setAllTasks((prev) => {
+        const exists = prev.some((t) => t.id === task.id);
+        if (exists) {
+          return prev.map((t) =>
+            t.id === task.id ? { ...t, deletedAt: null, updatedAt: now } : t
+          );
+        }
+        return [{ ...task, deletedAt: null, updatedAt: now }, ...prev];
       });
     },
-    [setTasks]
+    [setAllTasks]
   );
 
   const restoreTasks = useCallback(
     (tasksToRestore: Task[]) => {
       if (!tasksToRestore.length) return;
-      setTasks((prev) => {
+      const now = Date.now();
+      const restoreIds = new Set(tasksToRestore.map((t) => t.id));
+      setAllTasks((prev) => {
         const existingIds = new Set(prev.map((t) => t.id));
-        const unique = tasksToRestore.filter((t) => !existingIds.has(t.id));
-        return unique.length > 0 ? [...unique, ...prev] : prev;
+        const restoredExisting = prev.map((t) =>
+          restoreIds.has(t.id) ? { ...t, deletedAt: null, updatedAt: now } : t
+        );
+        const missing = tasksToRestore
+          .filter((t) => !existingIds.has(t.id))
+          .map((t) => ({ ...t, deletedAt: null, updatedAt: now }));
+        return missing.length > 0 ? [...missing, ...restoredExisting] : restoredExisting;
       });
     },
-    [setTasks]
+    [setAllTasks]
   );
 
   // Computations for today
@@ -378,7 +418,8 @@ export function useTasks() {
 
   return {
     tasks,
-    setTasks,
+    allTasks,
+    setTasks: setAllTasks,
     isLoaded,
     todayISO,
     todayTasks,

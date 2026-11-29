@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { ClockHeader } from './components/ClockHeader';
 import { SearchBar } from './components/SearchBar';
 import { QuickLinks } from './components/QuickLinks';
@@ -7,8 +7,16 @@ import { CalendarModal } from './components/CalendarModal';
 import { SettingsModal } from './components/SettingsModal';
 import { useChromeStorage } from './hooks/useChromeStorage';
 import { useTasks } from './hooks/useTasks';
-import { UserSettings, JalaliDate, QuickLink, Task } from './types';
+import { UserSettings, JalaliDate, QuickLink, Task, SyncStatus } from './types';
 import { getTodayJalali } from './utils/jalali';
+import {
+  AuthUser,
+  getSession,
+  onAuthStateChange,
+  signInWithGoogle,
+  signOut,
+} from './services/auth';
+import { syncAllWithCloud, pushChangesToCloud } from './services/sync';
 
 const DEFAULT_LINKS: QuickLink[] = [
   { id: 'ql-1', title: 'گوگل', url: 'https://google.com' },
@@ -32,9 +40,13 @@ const DEFAULT_SETTINGS: UserSettings = {
 };
 
 export const App: React.FC = () => {
-  const [settings, setSettings] = useChromeStorage<UserSettings>(
+  const [settings, setSettings, isSettingsLoaded] = useChromeStorage<UserSettings>(
     'user_settings',
     DEFAULT_SETTINGS
+  );
+  const [settingsUpdatedAt, setSettingsUpdatedAt] = useChromeStorage<number>(
+    'user_settings_updated_at',
+    0
   );
 
   const currentSettings = settings || DEFAULT_SETTINGS;
@@ -43,9 +55,21 @@ export const App: React.FC = () => {
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
+  const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
+  const [isAuthLoading, setIsAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  const isApplyingRemoteRef = useRef(false);
+  const initialSyncUserRef = useRef<string | null>(null);
+  const pushTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const {
     tasks,
+    allTasks,
     setTasks,
+    isLoaded: isTasksLoaded,
     todayProgress,
     todayCompletedTasks,
     todayTasks,
@@ -92,8 +116,16 @@ export const App: React.FC = () => {
     return () => mediaQuery.removeEventListener('change', listener);
   }, [currentSettings.themeMode, currentSettings.colorTheme]);
 
+  const updateSettingsWithTimestamp = useCallback(
+    (updater: UserSettings | ((prev: UserSettings) => UserSettings)) => {
+      setSettings(updater);
+      setSettingsUpdatedAt(Date.now());
+    },
+    [setSettings, setSettingsUpdatedAt]
+  );
+
   const toggleThemeMode = () => {
-    setSettings((prev) => {
+    updateSettingsWithTimestamp((prev) => {
       if (prev.themeMode === 'system') {
         const isCurrentlyDark = document.documentElement.classList.contains('dark');
         return { ...prev, themeMode: isCurrentlyDark ? 'light' : 'dark' };
@@ -104,19 +136,19 @@ export const App: React.FC = () => {
   };
 
   const handleUpdateSettings = (updates: Partial<UserSettings>) => {
-    setSettings((prev) => ({ ...prev, ...updates }));
+    updateSettingsWithTimestamp((prev) => ({ ...prev, ...updates }));
   };
 
   // Quick Links Handlers
   const handleAddLink = (newLink: QuickLink) => {
-    setSettings((prev) => ({
+    updateSettingsWithTimestamp((prev) => ({
       ...prev,
       quickLinks: [...(prev.quickLinks || []), newLink],
     }));
   };
 
   const handleRemoveLink = (id: string) => {
-    setSettings((prev) => ({
+    updateSettingsWithTimestamp((prev) => ({
       ...prev,
       quickLinks: (prev.quickLinks || []).filter((l) => l.id !== id),
     }));
@@ -127,8 +159,153 @@ export const App: React.FC = () => {
       setTasks(data.tasks);
     }
     if (data.settings) {
-      setSettings((prev) => ({ ...prev, ...data.settings }));
+      updateSettingsWithTimestamp((prev) => ({ ...prev, ...data.settings }));
     }
+  };
+
+  // Auth session bootstrap & listener
+  useEffect(() => {
+    getSession().then((session) => {
+      setUser(session?.user ?? null);
+    });
+    const unsubscribe = onAuthStateChange((session) => {
+      const nextUser = session?.user ?? null;
+      setUser(nextUser);
+      if (!nextUser) {
+        initialSyncUserRef.current = null;
+        setSyncStatus('idle');
+      }
+    });
+    return unsubscribe;
+  }, []);
+
+  const runCloudMerge = useCallback(
+    async (userId: string) => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setSyncStatus('offline');
+        return;
+      }
+
+      setSyncStatus('syncing');
+      try {
+        const result = await syncAllWithCloud({
+          userId,
+          localTasks: allTasks,
+          localSettings: currentSettings,
+          localSettingsUpdatedAt: settingsUpdatedAt,
+        });
+
+        isApplyingRemoteRef.current = true;
+        setTasks(result.mergedTasks);
+        setSettings(result.mergedSettings);
+        setSettingsUpdatedAt(result.settingsUpdatedAt);
+        setLastSyncedAt(result.syncedAt);
+        setSyncStatus('synced');
+        setAuthError(null);
+
+        setTimeout(() => {
+          isApplyingRemoteRef.current = false;
+        }, 50);
+      } catch (err) {
+        console.warn('Cloud merge failed:', err);
+        setSyncStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error');
+      }
+    },
+    [allTasks, currentSettings, settingsUpdatedAt, setTasks, setSettings, setSettingsUpdatedAt]
+  );
+
+  // Run non-destructive merge once when user logs in and local storage finishes loading
+  useEffect(() => {
+    if (!user || !isTasksLoaded || !isSettingsLoaded) return;
+    if (initialSyncUserRef.current === user.id) return;
+    initialSyncUserRef.current = user.id;
+    runCloudMerge(user.id);
+  }, [user, isTasksLoaded, isSettingsLoaded, runCloudMerge]);
+
+  // Debounced (1.5s) push to Supabase on local changes
+  useEffect(() => {
+    if (!user || !isTasksLoaded || !isSettingsLoaded) return;
+    if (initialSyncUserRef.current !== user.id) return;
+    if (isApplyingRemoteRef.current) return;
+
+    if (pushTimeoutRef.current) {
+      clearTimeout(pushTimeoutRef.current);
+    }
+
+    pushTimeoutRef.current = setTimeout(async () => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setSyncStatus('offline');
+        return;
+      }
+      setSyncStatus('syncing');
+      try {
+        const syncedAt = await pushChangesToCloud({
+          userId: user.id,
+          tasks: allTasks,
+          settings: currentSettings,
+          settingsUpdatedAt,
+        });
+        setLastSyncedAt(syncedAt);
+        setSyncStatus('synced');
+      } catch (err) {
+        console.warn('Debounced cloud push failed:', err);
+        setSyncStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error');
+      }
+    }, 1500);
+
+    return () => {
+      if (pushTimeoutRef.current) {
+        clearTimeout(pushTimeoutRef.current);
+      }
+    };
+  }, [user, isTasksLoaded, isSettingsLoaded, allTasks, currentSettings, settingsUpdatedAt]);
+
+  // Re-sync automatically when internet connection is restored
+  useEffect(() => {
+    if (!user) return;
+    const handleOnline = () => {
+      runCloudMerge(user.id);
+    };
+    const handleOffline = () => {
+      setSyncStatus('offline');
+    };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, [user, runCloudMerge]);
+
+  const handleGoogleSignIn = async () => {
+    setAuthError(null);
+    setIsAuthLoading(true);
+    const { session, error } = await signInWithGoogle();
+    setIsAuthLoading(false);
+    if (error) {
+      setAuthError(error.message);
+      setIsSettingsOpen(true);
+      return;
+    }
+    if (session?.user) {
+      setUser(session.user);
+    }
+  };
+
+  const handleSignOut = async (clearLocalTasks: boolean) => {
+    setIsAuthLoading(true);
+    if (pushTimeoutRef.current) {
+      clearTimeout(pushTimeoutRef.current);
+    }
+    await signOut();
+    setUser(null);
+    initialSyncUserRef.current = null;
+    setSyncStatus('idle');
+    setLastSyncedAt(null);
+    if (clearLocalTasks) {
+      setTasks([]);
+    }
+    setIsAuthLoading(false);
   };
 
   return (
@@ -140,6 +317,10 @@ export const App: React.FC = () => {
           onOpenSettings={() => setIsSettingsOpen(true)}
           onToggleTheme={toggleThemeMode}
           onOpenCalendar={() => setIsCalendarOpen(true)}
+          user={user}
+          syncStatus={syncStatus}
+          isAuthLoading={isAuthLoading}
+          onSignInWithGoogle={handleGoogleSignIn}
         />
 
         {/* Quick Search Bar */}
@@ -210,6 +391,14 @@ export const App: React.FC = () => {
         onUpdateSettings={handleUpdateSettings}
         tasks={tasks}
         onImportAll={handleImportAll}
+        user={user}
+        syncStatus={syncStatus}
+        lastSyncedAt={lastSyncedAt}
+        isAuthLoading={isAuthLoading}
+        authError={authError}
+        onSignInWithGoogle={handleGoogleSignIn}
+        onSyncNow={() => user && runCloudMerge(user.id)}
+        onSignOut={handleSignOut}
       />
     </div>
   );
