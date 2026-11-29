@@ -698,7 +698,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
       </div>
 
       {/* SECTION 4: Task List */}
-      <div className="space-y-2.5 min-h-[240px] max-h-[520px] overflow-y-auto pr-1">
+      <div className="space-y-2.5">
         {filteredTasks.length > 0 ? (
           filteredTasks.map((task) => (
             <TaskItem
