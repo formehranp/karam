@@ -124,17 +124,6 @@ export const App: React.FC = () => {
     [setSettings, setSettingsUpdatedAt]
   );
 
-  const toggleThemeMode = () => {
-    updateSettingsWithTimestamp((prev) => {
-      if (prev.themeMode === 'system') {
-        const isCurrentlyDark = document.documentElement.classList.contains('dark');
-        return { ...prev, themeMode: isCurrentlyDark ? 'light' : 'dark' };
-      }
-      const nextMode = prev.themeMode === 'dark' ? 'light' : 'dark';
-      return { ...prev, themeMode: nextMode };
-    });
-  };
-
   const handleUpdateSettings = (updates: Partial<UserSettings>) => {
     updateSettingsWithTimestamp((prev) => ({ ...prev, ...updates }));
   };
@@ -315,7 +304,6 @@ export const App: React.FC = () => {
         <ClockHeader
           settings={currentSettings}
           onOpenSettings={() => setIsSettingsOpen(true)}
-          onToggleTheme={toggleThemeMode}
           onOpenCalendar={() => setIsCalendarOpen(true)}
           user={user}
           syncStatus={syncStatus}
