@@ -11,3 +11,14 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
     </ErrorBoundary>
   </React.StrictMode>
 );
+
+const isWebEnvironment =
+  window.location.protocol === 'https:' || window.location.hostname === 'localhost';
+
+if (isWebEnvironment && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {
+      // Ignore registration failures in unsupported environments
+    });
+  });
+}

@@ -2,7 +2,6 @@ import React, { useRef, useState, useEffect } from 'react';
 import {
   X,
   Palette,
-  Clock,
   Download,
   Upload,
   Bookmark,
@@ -227,6 +226,8 @@ interface SettingsModalProps {
   onSignInWithGoogle?: () => void;
   onSyncNow?: () => void;
   onSignOut?: (clearLocalTasks: boolean) => void;
+  canInstallPwa?: boolean;
+  onInstallPwa?: () => void;
 }
 
 const COLOR_THEMES: { id: ColorTheme; label: string; previewClass: string }[] = [
@@ -280,6 +281,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onSignInWithGoogle,
   onSyncNow,
   onSignOut,
+  canInstallPwa = false,
+  onInstallPwa,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [importStatus, setImportStatus] = useState<string>('');
@@ -588,6 +591,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 )}
               </div>
             )}
+
+            {canInstallPwa && onInstallPwa && (
+              <div className="pt-2 border-t border-m3-outline-variant/20">
+                <button
+                  type="button"
+                  onClick={onInstallPwa}
+                  className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl bg-m3-primary/10 hover:bg-m3-primary/15 text-m3-primary border border-m3-primary/20 text-xs font-bold transition-all"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>نصب اپلیکیشن (PWA)</span>
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Theme Mode Section */}
@@ -647,32 +663,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </button>
                 );
               })}
-            </div>
-          </div>
-
-          {/* Clock Options */}
-          <div className="space-y-3 pt-2 border-t border-m3-outline-variant/20">
-            <div className="flex items-center gap-2 text-xs font-bold text-m3-on-surface-variant">
-              <Clock className="w-4 h-4 text-m3-primary" />
-              <span>تنظیمات ساعت زنده</span>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5">
-              <label className="flex items-center justify-between p-3 rounded-2xl bg-m3-surface-container-lowest border border-m3-outline-variant/30 cursor-pointer">
-                <span className="text-xs font-medium">فرمت ۲۴ ساعته</span>
-                <CircleCheckbox
-                  checked={settings.clockFormat24}
-                  onChange={(checked) => onUpdateSettings({ clockFormat24: checked })}
-                />
-              </label>
-
-              <label className="flex items-center justify-between p-3 rounded-2xl bg-m3-surface-container-lowest border border-m3-outline-variant/30 cursor-pointer">
-                <span className="text-xs font-medium">نمایش ثانیه</span>
-                <CircleCheckbox
-                  checked={settings.showSeconds}
-                  onChange={(checked) => onUpdateSettings({ showSeconds: checked })}
-                />
-              </label>
             </div>
           </div>
 

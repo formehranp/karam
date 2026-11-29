@@ -18,6 +18,11 @@ import {
 } from './services/auth';
 import { syncAllWithCloud, pushChangesToCloud } from './services/sync';
 
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+
 const DEFAULT_LINKS: QuickLink[] = [
   { id: 'ql-1', title: 'گوگل', url: 'https://google.com' },
   { id: 'ql-2', title: 'یوتیوب', url: 'https://youtube.com' },
@@ -64,6 +69,49 @@ export const App: React.FC = () => {
   const isApplyingRemoteRef = useRef(false);
   const initialSyncUserRef = useRef<string | null>(null);
   const pushTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [deferredInstallPrompt, setDeferredInstallPrompt] =
+    useState<BeforeInstallPromptEvent | null>(null);
+  const [isStandalone, setIsStandalone] = useState<boolean>(() =>
+    typeof window !== 'undefined'
+      ? window.matchMedia('(display-mode: standalone)').matches
+      : false
+  );
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia('(display-mode: standalone)');
+    const handleDisplayModeChange = (e: MediaQueryListEvent) => {
+      setIsStandalone(e.matches);
+    };
+
+    const handleBeforeInstallPrompt = (e: Event) => {
+      e.preventDefault();
+      setDeferredInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+
+    const handleAppInstalled = () => {
+      setDeferredInstallPrompt(null);
+      setIsStandalone(true);
+    };
+
+    mediaQuery.addEventListener('change', handleDisplayModeChange);
+    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+    window.addEventListener('appinstalled', handleAppInstalled);
+
+    return () => {
+      mediaQuery.removeEventListener('change', handleDisplayModeChange);
+      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+      window.removeEventListener('appinstalled', handleAppInstalled);
+    };
+  }, []);
+
+  const handleInstallPwa = useCallback(async () => {
+    if (!deferredInstallPrompt) return;
+    await deferredInstallPrompt.prompt();
+    const { outcome } = await deferredInstallPrompt.userChoice;
+    if (outcome === 'accepted') {
+      setDeferredInstallPrompt(null);
+    }
+  }, [deferredInstallPrompt]);
 
   const {
     tasks,
@@ -385,6 +433,8 @@ export const App: React.FC = () => {
         onSignInWithGoogle={handleGoogleSignIn}
         onSyncNow={() => user && runCloudMerge(user.id)}
         onSignOut={handleSignOut}
+        canInstallPwa={!isStandalone && Boolean(deferredInstallPrompt)}
+        onInstallPwa={handleInstallPwa}
       />
     </div>
   );
