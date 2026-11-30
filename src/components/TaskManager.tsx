@@ -8,6 +8,7 @@ import {
   ChevronRight,
   ChevronLeft,
   RotateCcw,
+  History,
 } from 'lucide-react';
 import { Task, TaskPriority, TaskCategory, TaskRecurrence, JalaliDate } from '../types';
 import { TaskItem } from './TaskItem';
@@ -26,6 +27,7 @@ import {
   getTodayJalali,
   formatJalaliDateText,
   parseJalaliDateString,
+  addDaysToJalali,
 } from '../utils/jalali';
 
 interface TaskManagerProps {
@@ -73,6 +75,21 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
     formatJalaliDateISO(getTodayJalali())
   );
   const today = useMemo(() => parseJalaliDateString(todayISO), [todayISO]);
+  const yesterdayISO = useMemo(
+    () => formatJalaliDateISO(addDaysToJalali(today, -1)),
+    [today]
+  );
+
+  const yesterdayPendingTasks = useMemo(
+    () => tasks.filter((t) => t.dueDate === yesterdayISO && !t.completed),
+    [tasks, yesterdayISO]
+  );
+
+  const handleMoveYesterdayTasksToToday = () => {
+    yesterdayPendingTasks.forEach((task) => {
+      onUpdateTask(task.id, { dueDate: todayISO });
+    });
+  };
 
   // Keep todayISO updated across midnight rollover and tab visibility changes
   useEffect(() => {
@@ -696,6 +713,29 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
           />
         </div>
       </div>
+
+      {/* Yesterday Incomplete Tasks Notification */}
+      {activeDateTab === todayISO && yesterdayPendingTasks.length > 0 && (
+        <div className="mb-3 flex items-center justify-between gap-3 flex-wrap px-3.5 py-2.5 rounded-2xl bg-amber-500/10 border border-amber-500/25 text-m3-on-surface animate-fadeIn">
+          <div className="flex items-center gap-2 text-xs font-medium">
+            <History className="w-4 h-4 text-amber-600 dark:text-amber-400 flex-shrink-0" />
+            <span>
+              از دیروز{' '}
+              <strong className="font-bold text-amber-700 dark:text-amber-300">
+                {toPersianDigits(yesterdayPendingTasks.length)}
+              </strong>{' '}
+              تسک انجام نشده دارید.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={handleMoveYesterdayTasksToToday}
+            className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition-colors shadow-2xs"
+          >
+            انتقال به امروز
+          </button>
+        </div>
+      )}
 
       {/* SECTION 4: Task List */}
       <div className="space-y-2.5">
