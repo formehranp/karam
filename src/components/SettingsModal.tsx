@@ -11,6 +11,9 @@ import {
   Cloud,
   RefreshCw,
   LogOut,
+  Tag,
+  Plus,
+  Trash2,
 } from 'lucide-react';
 import {
   UserSettings,
@@ -21,12 +24,19 @@ import {
   TaskCategory,
   TaskRecurrence,
   QuickLink,
+  CategoryItem,
   SyncStatus,
 } from '../types';
 import { AuthUser } from '../services/auth';
 import { isSupabaseConfigured } from '../lib/supabase';
 import { IRAN_CITIES } from '../utils/weather';
 import { sanitizeUrl } from '../utils/url';
+import {
+  DEFAULT_CATEGORIES,
+  MAX_CATEGORIES,
+  CATEGORY_COLOR_PRESETS,
+  normalizeCategories,
+} from '../utils/categories';
 import { formatJalaliDateISO, getTodayJalali, toPersianDigits } from '../utils/jalali';
 import { M3Select } from './M3Select';
 
@@ -44,7 +54,6 @@ const VALID_COLOR_THEMES: readonly ColorTheme[] = [
   'coral',
 ];
 const VALID_PRIORITIES: readonly TaskPriority[] = ['low', 'medium', 'high'];
-const VALID_CATEGORIES: readonly TaskCategory[] = ['work', 'personal', 'learning', 'shopping', 'other'];
 const VALID_RECURRENCES: readonly TaskRecurrence[] = ['none', 'daily', 'weekly', 'monthly'];
 const VALID_CITY_IDS = new Set(IRAN_CITIES.map((c) => c.id));
 
@@ -87,10 +96,9 @@ function sanitizeImportedTasks(rawTasks: unknown[]): Task[] {
         : 'medium';
 
     const category: TaskCategory =
-      typeof raw.category === 'string' &&
-      VALID_CATEGORIES.includes(raw.category as TaskCategory)
-        ? (raw.category as TaskCategory)
-        : 'other';
+      typeof raw.category === 'string' && raw.category.trim()
+        ? raw.category.trim().slice(0, 60)
+        : 'work';
 
     const recurrence: TaskRecurrence | undefined =
       typeof raw.recurrence === 'string' &&
@@ -173,6 +181,11 @@ function sanitizeImportedSettings(rawSettings: unknown): Partial<UserSettings> {
 
   if (typeof raw.city === 'string' && VALID_CITY_IDS.has(raw.city)) {
     cleaned.city = raw.city;
+  }
+
+  const normalizedCategories = normalizeCategories(raw.categories);
+  if (normalizedCategories) {
+    cleaned.categories = normalizedCategories;
   }
 
   if (typeof raw.showWeather === 'boolean') {
@@ -288,6 +301,49 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [importStatus, setImportStatus] = useState<string>('');
   const [isError, setIsError] = useState(false);
   const [showSignOutOptions, setShowSignOutOptions] = useState(false);
+  const [newCatLabel, setNewCatLabel] = useState('');
+  const [newCatColor, setNewCatColor] = useState(CATEGORY_COLOR_PRESETS[2]);
+  const [catError, setCatError] = useState('');
+
+  const categories: CategoryItem[] =
+    settings.categories && settings.categories.length > 0
+      ? settings.categories
+      : DEFAULT_CATEGORIES;
+
+  const handleUpdateCategory = (id: string, updates: Partial<CategoryItem>) => {
+    const next = categories.map((cat) => (cat.id === id ? { ...cat, ...updates } : cat));
+    onUpdateSettings({ categories: next });
+  };
+
+  const handleDeleteCategory = (id: string) => {
+    if (categories.length <= 1) return;
+    onUpdateSettings({ categories: categories.filter((cat) => cat.id !== id) });
+  };
+
+  const handleAddCategory = () => {
+    const trimmed = newCatLabel.trim().slice(0, 30);
+    if (!trimmed) {
+      setCatError('نام دسته‌بندی را وارد کنید.');
+      return;
+    }
+    if (categories.length >= MAX_CATEGORIES) {
+      setCatError('حداکثر ۵ دسته‌بندی مجاز است.');
+      return;
+    }
+    if (categories.some((c) => c.label.trim() === trimmed)) {
+      setCatError('این نام دسته‌بندی قبلاً ثبت شده است.');
+      return;
+    }
+    const newItem: CategoryItem = {
+      id: `cat-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      label: trimmed,
+      color: newCatColor,
+    };
+    onUpdateSettings({ categories: [...categories, newItem] });
+    setNewCatLabel('');
+    setNewCatColor(CATEGORY_COLOR_PRESETS[(categories.length + 2) % CATEGORY_COLOR_PRESETS.length]);
+    setCatError('');
+  };
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -678,6 +734,146 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onChange={(checked) => onUpdateSettings({ showQuickLinks: checked })}
               />
             </label>
+          </div>
+
+          {/* Categories Management */}
+          <div className="space-y-3 pt-2 border-t border-m3-outline-variant/20">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 text-xs font-bold text-m3-on-surface-variant">
+                <Tag className="w-4 h-4 text-m3-primary" />
+                <span>مدیریت دسته‌بندی‌ها</span>
+              </div>
+              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-m3-surface-container-high text-m3-on-surface-variant">
+                {toPersianDigits(categories.length)} / {toPersianDigits(MAX_CATEGORIES)}
+              </span>
+            </div>
+
+            <div className="space-y-2">
+              {categories.map((cat) => (
+                <div
+                  key={cat.id}
+                  className="flex items-center gap-2 p-2 rounded-2xl bg-m3-surface-container-lowest border border-m3-outline-variant/30"
+                >
+                  <label
+                    className="relative w-7 h-7 rounded-full flex-shrink-0 cursor-pointer border border-m3-outline-variant/40 shadow-2xs overflow-hidden"
+                    style={{ backgroundColor: cat.color }}
+                    title="انتخاب رنگ دلخواه"
+                  >
+                    <input
+                      type="color"
+                      value={cat.color}
+                      onChange={(e) => handleUpdateCategory(cat.id, { color: e.target.value })}
+                      className="sr-only"
+                      aria-label={`رنگ دسته‌بندی ${cat.label}`}
+                    />
+                  </label>
+
+                  <input
+                    type="text"
+                    value={cat.label}
+                    maxLength={30}
+                    onChange={(e) => handleUpdateCategory(cat.id, { label: e.target.value })}
+                    onBlur={(e) => {
+                      const trimmed = e.target.value.trim();
+                      if (!trimmed) {
+                        handleUpdateCategory(cat.id, { label: 'دسته‌بندی' });
+                      } else if (trimmed !== cat.label) {
+                        handleUpdateCategory(cat.id, { label: trimmed });
+                      }
+                    }}
+                    className="flex-1 min-w-0 bg-transparent text-xs font-semibold text-m3-on-surface px-2 py-1 rounded-lg focus:bg-m3-surface-container-low focus:outline-none"
+                    aria-label={`نام دسته‌بندی ${cat.label}`}
+                  />
+
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteCategory(cat.id)}
+                    disabled={categories.length <= 1}
+                    title={
+                      categories.length <= 1
+                        ? 'حداقل یک دسته‌بندی باید باقی بماند'
+                        : 'حذف دسته‌بندی'
+                    }
+                    className="p-1.5 rounded-full text-m3-on-surface-variant hover:text-m3-error hover:bg-m3-error-container/40 transition-colors disabled:opacity-30 disabled:pointer-events-none"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            {categories.length < MAX_CATEGORIES ? (
+              <div className="p-2.5 rounded-2xl bg-m3-surface-container-low border border-m3-outline-variant/25 space-y-2">
+                <div className="flex items-center gap-2">
+                  <label
+                    className="relative w-7 h-7 rounded-full flex-shrink-0 cursor-pointer border border-m3-outline-variant/40 shadow-2xs"
+                    style={{ backgroundColor: newCatColor }}
+                    title="انتخاب رنگ دلخواه"
+                  >
+                    <input
+                      type="color"
+                      value={newCatColor}
+                      onChange={(e) => setNewCatColor(e.target.value)}
+                      className="sr-only"
+                      aria-label="انتخاب رنگ دسته‌بندی جدید"
+                    />
+                  </label>
+
+                  <input
+                    type="text"
+                    value={newCatLabel}
+                    maxLength={30}
+                    onChange={(e) => {
+                      setNewCatLabel(e.target.value);
+                      if (catError) setCatError('');
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddCategory();
+                      }
+                    }}
+                    placeholder="نام دسته‌بندی جدید..."
+                    className="flex-1 min-w-0 bg-m3-surface-container-lowest border border-m3-outline-variant/30 rounded-xl px-2.5 py-1.5 text-xs text-m3-on-surface placeholder-m3-on-surface-variant/60 focus:outline-none focus:ring-1 focus:ring-m3-primary"
+                  />
+
+                  <button
+                    type="button"
+                    onClick={handleAddCategory}
+                    className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-m3-primary text-m3-on-primary text-xs font-bold hover:opacity-90 transition-opacity flex-shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>افزودن</span>
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-[10px] text-m3-on-surface-variant">رنگ‌های پیشنهادی:</span>
+                  {CATEGORY_COLOR_PRESETS.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setNewCatColor(preset)}
+                      className={`w-4 h-4 rounded-full transition-transform ${
+                        newCatColor === preset
+                          ? 'ring-2 ring-m3-primary ring-offset-1 ring-offset-m3-surface-container-low scale-110'
+                          : 'hover:scale-110'
+                      }`}
+                      style={{ backgroundColor: preset }}
+                      aria-label={`رنگ ${preset}`}
+                    />
+                  ))}
+                </div>
+
+                {catError && (
+                  <p className="text-[11px] font-medium text-m3-error">{catError}</p>
+                )}
+              </div>
+            ) : (
+              <p className="text-[11px] text-m3-on-surface-variant/80">
+                حداکثر ۵ دسته‌بندی قابل تعریف است.
+              </p>
+            )}
           </div>
 
           {/* Weather & City Selection */}

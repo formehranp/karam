@@ -9,6 +9,7 @@ import { useChromeStorage } from './hooks/useChromeStorage';
 import { useTasks } from './hooks/useTasks';
 import { UserSettings, JalaliDate, QuickLink, Task, SyncStatus } from './types';
 import { getTodayJalali } from './utils/jalali';
+import { DEFAULT_CATEGORIES } from './utils/categories';
 import {
   AuthUser,
   getSession,
@@ -40,6 +41,7 @@ const DEFAULT_SETTINGS: UserSettings = {
   showQuickLinks: true,
   userName: '',
   quickLinks: DEFAULT_LINKS,
+  categories: DEFAULT_CATEGORIES,
   city: 'tehran',
   showWeather: true,
 };
@@ -54,7 +56,14 @@ export const App: React.FC = () => {
     0
   );
 
-  const currentSettings = settings || DEFAULT_SETTINGS;
+  const currentSettings: UserSettings = {
+    ...DEFAULT_SETTINGS,
+    ...(settings || {}),
+    categories:
+      settings?.categories && settings.categories.length > 0
+        ? settings.categories
+        : DEFAULT_CATEGORIES,
+  };
 
   const [selectedDate, setSelectedDate] = useState<JalaliDate>(() => getTodayJalali());
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
@@ -390,6 +399,7 @@ export const App: React.FC = () => {
         <main className="w-full mt-2">
           <TaskManager
             tasks={tasks}
+            categories={currentSettings.categories || DEFAULT_CATEGORIES}
             selectedDate={selectedDate}
             onSelectDate={setSelectedDate}
             todayProgress={todayProgress}

@@ -36,7 +36,7 @@ const DEFAULT_TASKS: Task[] = [
     description: 'از آیکون چرخ‌دنده بالا تم روشن/تاریک و رنگ دلخواه خود را تنظیم کنید.',
     dueDate: formatJalaliDateISO(getTodayJalali()),
     priority: 'low',
-    category: 'learning',
+    category: 'personal',
     completed: false,
     createdAt: Date.now() - 10800000,
   },

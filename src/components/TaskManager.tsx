@@ -10,7 +10,8 @@ import {
   RotateCcw,
   History,
 } from 'lucide-react';
-import { Task, TaskPriority, TaskCategory, TaskRecurrence, JalaliDate } from '../types';
+import { Task, TaskPriority, TaskCategory, TaskRecurrence, JalaliDate, CategoryItem } from '../types';
+import { DEFAULT_CATEGORIES } from '../utils/categories';
 import { TaskItem } from './TaskItem';
 import { TaskModal } from './TaskModal';
 import { TaskExportModal } from './TaskExportModal';
@@ -32,6 +33,7 @@ import {
 
 interface TaskManagerProps {
   tasks: Task[];
+  categories?: CategoryItem[];
   selectedDate: JalaliDate;
   onSelectDate: (date: JalaliDate) => void;
   todayProgress: number;
@@ -57,6 +59,7 @@ interface TaskManagerProps {
 
 export const TaskManager: React.FC<TaskManagerProps> = ({
   tasks,
+  categories = DEFAULT_CATEGORIES,
   selectedDate,
   onSelectDate,
   todayProgress,
@@ -699,16 +702,16 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
           />
 
           <M3Select
-            value={filterCategory}
+            value={
+              filterCategory === 'all' || categories.some((c) => c.id === filterCategory)
+                ? filterCategory
+                : 'all'
+            }
             onChange={setFilterCategory}
             ariaLabel="فیلتر بر اساس دسته‌بندی"
             options={[
               { value: 'all', label: 'دسته‌ها' },
-              { value: 'work', label: 'کاری' },
-              { value: 'personal', label: 'شخصی' },
-              { value: 'learning', label: 'یادگیری' },
-              { value: 'shopping', label: 'خرید' },
-              { value: 'other', label: 'متفرقه' },
+              ...categories.map((c) => ({ value: c.id, label: c.label })),
             ]}
           />
         </div>
@@ -744,6 +747,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
             <TaskItem
               key={task.id}
               task={task}
+              categories={categories}
               onToggle={onToggleTask}
               onDelete={handleDelete}
               onEdit={handleEdit}
@@ -798,6 +802,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
         initialTask={editingTask}
         defaultDate={selectedDate || today}
         is24Hour={is24Hour}
+        categories={categories}
       />
 
       {/* Modal for Monthly Excel Export (POPUP) */}

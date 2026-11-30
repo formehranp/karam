@@ -1,10 +1,12 @@
 import React from 'react';
 import { Check, Trash2, Edit3, Clock, Calendar, Tag, Repeat } from 'lucide-react';
-import { Task, TaskPriority, TaskCategory, TaskRecurrence } from '../types';
+import { Task, TaskPriority, TaskRecurrence, CategoryItem } from '../types';
 import { toPersianDigits, parseJalaliDateString, JALALI_MONTH_NAMES } from '../utils/jalali';
+import { DEFAULT_CATEGORIES, resolveCategory } from '../utils/categories';
 
 interface TaskItemProps {
   task: Task;
+  categories?: CategoryItem[];
   onToggle: (id: string) => void;
   onDelete: (id: string) => void;
   onEdit: (task: Task) => void;
@@ -34,14 +36,6 @@ const PRIORITY_CONFIG: Record<
   },
 };
 
-const CATEGORY_LABELS: Record<TaskCategory, string> = {
-  work: 'کاری',
-  personal: 'شخصی',
-  learning: 'یادگیری',
-  shopping: 'خرید',
-  other: 'متفرقه',
-};
-
 const RECURRENCE_LABELS: Record<Exclude<TaskRecurrence, 'none'>, string> = {
   daily: 'عادت روزانه',
   weekly: 'عادت هفتگی',
@@ -50,12 +44,13 @@ const RECURRENCE_LABELS: Record<Exclude<TaskRecurrence, 'none'>, string> = {
 
 export const TaskItem: React.FC<TaskItemProps> = ({
   task,
+  categories = DEFAULT_CATEGORIES,
   onToggle,
   onDelete,
   onEdit,
 }) => {
   const priority = PRIORITY_CONFIG[task.priority] || PRIORITY_CONFIG.medium;
-  const categoryLabel = CATEGORY_LABELS[task.category] || CATEGORY_LABELS.other;
+  const categoryInfo = resolveCategory(task.category, categories);
 
   const jalali = parseJalaliDateString(task.dueDate);
   const formattedDate = `${toPersianDigits(jalali.day)} ${JALALI_MONTH_NAMES[jalali.month - 1]}`;
@@ -130,9 +125,16 @@ export const TaskItem: React.FC<TaskItemProps> = ({
             {priority.label}
           </span>
 
-          <span className="flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-m3-surface-container-high text-m3-on-surface-variant">
-            <Tag className="w-3 h-3 opacity-70" />
-            <span>{categoryLabel}</span>
+          <span
+            className="flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full border"
+            style={{
+              backgroundColor: `${categoryInfo.color}1a`,
+              color: categoryInfo.color,
+              borderColor: `${categoryInfo.color}40`,
+            }}
+          >
+            <Tag className="w-3 h-3 opacity-80" />
+            <span>{categoryInfo.label}</span>
           </span>
 
           <span className="flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-m3-surface-container-high text-m3-on-surface-variant">

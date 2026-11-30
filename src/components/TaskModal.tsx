@@ -9,7 +9,8 @@ import {
   Sparkles,
   Repeat,
 } from 'lucide-react';
-import { Task, TaskPriority, TaskCategory, TaskRecurrence, JalaliDate } from '../types';
+import { Task, TaskPriority, TaskCategory, TaskRecurrence, JalaliDate, CategoryItem } from '../types';
+import { DEFAULT_CATEGORIES } from '../utils/categories';
 import { WheelTimePicker } from './WheelTimePicker';
 import {
   formatJalaliDateISO,
@@ -38,20 +39,13 @@ interface TaskModalProps {
   initialTask?: Task | null;
   defaultDate: JalaliDate;
   is24Hour?: boolean;
+  categories?: CategoryItem[];
 }
 
 const PRIORITIES: { value: TaskPriority; label: string; color: string }[] = [
   { value: 'high', label: 'فوری', color: 'border-red-500 text-red-600 bg-red-500/10' },
   { value: 'medium', label: 'متوسط', color: 'border-amber-500 text-amber-600 bg-amber-500/10' },
   { value: 'low', label: 'عادی', color: 'border-blue-500 text-blue-600 bg-blue-500/10' },
-];
-
-const CATEGORIES: { value: TaskCategory; label: string }[] = [
-  { value: 'personal', label: 'شخصی' },
-  { value: 'work', label: 'کاری' },
-  { value: 'learning', label: 'یادگیری' },
-  { value: 'shopping', label: 'خرید' },
-  { value: 'other', label: 'متفرقه' },
 ];
 
 const RECURRENCES: { value: TaskRecurrence; label: string }[] = [
@@ -68,6 +62,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   initialTask,
   defaultDate,
   is24Hour = false,
+  categories = DEFAULT_CATEGORIES,
 }) => {
   const today = getTodayJalali();
   const [title, setTitle] = useState('');
@@ -78,7 +73,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
 
   const [reminderTime, setReminderTime] = useState<string>('');
   const [priority, setPriority] = useState<TaskPriority>('medium');
-  const [category, setCategory] = useState<TaskCategory>('personal');
+  const [category, setCategory] = useState<TaskCategory>(categories[0]?.id || 'work');
   const [recurrence, setRecurrence] = useState<TaskRecurrence>('none');
   const [error, setError] = useState('');
 
@@ -99,7 +94,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
         setSelectedJalali(defaultDate || today);
         setReminderTime('');
         setPriority('medium');
-        setCategory('personal');
+        setCategory(categories[0]?.id || 'work');
         setRecurrence('none');
       }
       setShowDatePicker(false);
@@ -441,20 +436,29 @@ export const TaskModal: React.FC<TaskModalProps> = ({
               دسته‌بندی
             </label>
             <div className="flex flex-wrap gap-2">
-              {CATEGORIES.map((c) => {
-                const isSelected = category === c.value;
+              {categories.map((c) => {
+                const isSelected = category === c.id;
                 return (
                   <button
-                    key={c.value}
+                    key={c.id}
                     type="button"
-                    onClick={() => setCategory(c.value)}
-                    className={`text-xs font-medium px-3.5 py-1.5 rounded-full border transition-all ${
+                    onClick={() => setCategory(c.id)}
+                    style={
                       isSelected
-                        ? 'bg-m3-primary text-m3-on-primary border-m3-primary font-bold'
+                        ? { backgroundColor: c.color, borderColor: c.color }
+                        : undefined
+                    }
+                    className={`flex items-center gap-1.5 text-xs font-medium px-3.5 py-1.5 rounded-full border transition-all ${
+                      isSelected
+                        ? 'text-white font-bold shadow-2xs'
                         : 'border-m3-outline-variant/30 text-m3-on-surface-variant hover:bg-m3-surface-container-high'
                     }`}
                   >
-                    {c.label}
+                    <span
+                      className="w-2.5 h-2.5 rounded-full flex-shrink-0"
+                      style={{ backgroundColor: isSelected ? '#ffffff' : c.color }}
+                    />
+                    <span>{c.label}</span>
                   </button>
                 );
               })}

@@ -1,6 +1,12 @@
 export type TaskPriority = 'low' | 'medium' | 'high';
 
-export type TaskCategory = 'work' | 'personal' | 'learning' | 'shopping' | 'other';
+export type TaskCategory = string;
+
+export interface CategoryItem {
+  id: string;
+  label: string;
+  color: string;
+}
 
 export type TaskRecurrence = 'none' | 'daily' | 'weekly' | 'monthly';
 
@@ -50,6 +56,7 @@ export interface UserSettings {
   showQuickLinks: boolean;
   userName: string;
   quickLinks: QuickLink[];
+  categories?: CategoryItem[];
   city?: string;
   showWeather?: boolean;
 }
