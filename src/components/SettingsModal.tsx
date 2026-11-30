@@ -287,7 +287,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onImportAll,
   user = null,
   syncStatus = 'idle',
-  lastSyncedAt = null,
   isAuthLoading = false,
   authError = null,
   onSignInWithGoogle,
@@ -430,7 +429,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <div className="flex items-center justify-between px-6 py-4 border-b border-m3-outline-variant/20">
           <h3 id="settings-modal-title" className="text-lg font-bold text-m3-on-surface flex items-center gap-2">
             <Palette className="w-5 h-5 text-m3-primary" />
-            <span>تنظیمات و شخصی‌سازی</span>
+            <span>تنظیمات</span>
           </h3>
           <button
             onClick={onClose}
@@ -500,11 +499,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <img
                       src={user.user_metadata.avatar_url as string}
                       alt="آواتار کاربر"
-                      className="w-10 h-10 rounded-full object-cover border border-m3-outline-variant/30"
+                      className="w-10 h-10 rounded-full object-cover border border-m3-outline-variant/30 flex-shrink-0"
                       referrerPolicy="no-referrer"
                     />
                   ) : (
-                    <div className="w-10 h-10 rounded-full bg-m3-primary text-m3-on-primary flex items-center justify-center font-bold text-sm">
+                    <div className="w-10 h-10 rounded-full bg-m3-primary text-m3-on-primary flex items-center justify-center font-bold text-sm flex-shrink-0">
                       {Array.from(
                         ((user.user_metadata?.full_name as string | undefined) ||
                           user.email ||
@@ -513,51 +512,43 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       )[0]?.toUpperCase()}
                     </div>
                   )}
-                  <div className="min-w-0 flex-1">
+                  <div className="min-w-0 flex-1 text-right">
                     <p className="text-xs font-bold text-m3-on-surface truncate">
-                      {(user.user_metadata?.full_name as string | undefined) || 'کاربر گوگل'}
+                      {settings.userName?.trim() ||
+                        (user.user_metadata?.full_name as string | undefined) ||
+                        'کاربر گوگل'}
                     </p>
-                    <p className="text-[11px] text-m3-on-surface-variant truncate" dir="ltr">
-                      {user.email}
+                    <p className="text-[11px] text-m3-on-surface-variant truncate">
+                      <span dir="ltr">{user.email}</span>
                     </p>
-                    <p className="text-[10px] text-m3-on-surface-variant/80 mt-0.5">
-                      آخرین همگام‌سازی:{' '}
-                      {lastSyncedAt
-                        ? toPersianDigits(
-                            new Date(lastSyncedAt).toLocaleTimeString('fa-IR', {
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })
-                          )
-                        : 'هنوز انجام نشده'}
-                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-1 flex-shrink-0">
+                    {(syncStatus === 'error' || syncStatus === 'offline') && (
+                      <button
+                        type="button"
+                        onClick={onSyncNow}
+                        title="همگام‌سازی دستی"
+                        aria-label="همگام‌سازی دستی"
+                        className="p-2 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 hover:bg-amber-500/25 transition-colors"
+                      >
+                        <RefreshCw className="w-4 h-4" />
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setShowSignOutOptions((prev) => !prev)}
+                      title="خروج از حساب"
+                      aria-label="خروج از حساب"
+                      className="p-2 rounded-full text-m3-on-surface-variant hover:bg-m3-error-container hover:text-m3-on-error-container transition-colors"
+                    >
+                      <LogOut className="w-4 h-4" />
+                    </button>
                   </div>
                 </div>
 
-                {!showSignOutOptions ? (
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <button
-                      type="button"
-                      onClick={onSyncNow}
-                      disabled={syncStatus === 'syncing'}
-                      className="flex items-center justify-center gap-2 py-2 px-3 rounded-xl bg-m3-primary-container text-m3-on-primary-container hover:opacity-90 text-xs font-bold transition-all disabled:opacity-60"
-                    >
-                      <RefreshCw
-                        className={`w-3.5 h-3.5 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`}
-                      />
-                      <span>همگام‌سازی اکنون</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setShowSignOutOptions(true)}
-                      className="flex items-center justify-center gap-2 py-2 px-3 rounded-xl bg-m3-surface-container-high hover:bg-m3-error-container hover:text-m3-on-error-container text-xs font-bold text-m3-on-surface transition-all"
-                    >
-                      <LogOut className="w-3.5 h-3.5" />
-                      <span>خروج از حساب</span>
-                    </button>
-                  </div>
-                ) : (
+                {showSignOutOptions && (
                   <div className="p-3 rounded-2xl bg-m3-surface-container-low border border-m3-outline-variant/30 space-y-2 animate-fadeIn">
                     <p className="text-[11px] font-bold text-m3-on-surface">
                       وضعیت تسک‌های ذخیره شده روی این دستگاه هنگام خروج:

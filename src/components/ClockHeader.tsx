@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Calendar, RefreshCw, WifiOff, User } from 'lucide-react';
+import { Calendar, User } from 'lucide-react';
 import { formatJalaliDateText, getTodayJalali, formatJalaliDateISO } from '../utils/jalali';
 import { UserSettings, SyncStatus } from '../types';
 import { AuthUser } from '../services/auth';
@@ -19,7 +19,6 @@ export const ClockHeader: React.FC<ClockHeaderProps> = ({
   onOpenSettings,
   onOpenCalendar,
   user = null,
-  syncStatus = 'idle',
 }) => {
   const [jalaliDateText, setJalaliDateText] = useState<string>(() =>
     formatJalaliDateText(getTodayJalali(), true)
@@ -60,32 +59,6 @@ export const ClockHeader: React.FC<ClockHeaderProps> = ({
   const userAvatar = user?.user_metadata?.avatar_url as string | undefined;
   const userInitial = Array.from(userDisplayName.trim())[0]?.toUpperCase() || 'ک';
 
-  const renderSyncIndicator = () => {
-    if (syncStatus === 'syncing') {
-      return (
-        <RefreshCw
-          className="w-3 h-3 text-m3-primary animate-spin"
-          aria-label="در حال همگام‌سازی"
-        />
-      );
-    }
-    if (syncStatus === 'offline' || syncStatus === 'error') {
-      return (
-        <WifiOff
-          className="w-3 h-3 text-amber-500"
-          aria-label="آفلاین"
-        />
-      );
-    }
-    return (
-      <span
-        className="w-2 h-2 rounded-full bg-emerald-500"
-        title="همگام‌سازی شده"
-        aria-label="همگام‌سازی شده"
-      />
-    );
-  };
-
   return (
     <header className="w-full py-3 px-2">
       <div className="flex items-center justify-between gap-2 w-full">
@@ -124,23 +97,22 @@ export const ClockHeader: React.FC<ClockHeaderProps> = ({
             <button
               type="button"
               onClick={onOpenSettings}
-              className="h-9 md:h-10 pl-2.5 pr-1.5 rounded-full bg-m3-surface-container hover:bg-m3-surface-container-high border border-m3-outline-variant/30 flex items-center gap-2 transition-all duration-200 m3-state-layer shadow-xs"
-              title={`${userDisplayName} - تنظیمات و وضعیت همگام‌سازی`}
+              className="w-9 h-9 md:w-10 md:h-10 rounded-full bg-m3-surface-container hover:bg-m3-surface-container-high border border-m3-outline-variant/30 flex items-center justify-center transition-all duration-200 m3-state-layer shadow-xs overflow-hidden"
+              title={`${userDisplayName} - تنظیمات`}
               aria-label="تنظیمات و حساب کاربری"
             >
               {userAvatar ? (
                 <img
                   src={userAvatar}
                   alt={userDisplayName}
-                  className="w-6 h-6 md:w-7 md:h-7 rounded-full object-cover"
+                  className="w-7 h-7 md:w-8 md:h-8 rounded-full object-cover"
                   referrerPolicy="no-referrer"
                 />
               ) : (
-                <span className="w-6 h-6 md:w-7 md:h-7 rounded-full bg-m3-primary text-m3-on-primary text-xs font-bold flex items-center justify-center">
+                <span className="w-7 h-7 md:w-8 md:h-8 rounded-full bg-m3-primary text-m3-on-primary text-xs font-bold flex items-center justify-center">
                   {userInitial}
                 </span>
               )}
-              {renderSyncIndicator()}
             </button>
           ) : (
             <button
