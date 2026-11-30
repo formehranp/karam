@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { ClockHeader } from './components/ClockHeader';
 import { SearchBar } from './components/SearchBar';
 import { QuickLinks } from './components/QuickLinks';
@@ -56,14 +56,17 @@ export const App: React.FC = () => {
     0
   );
 
-  const currentSettings: UserSettings = {
-    ...DEFAULT_SETTINGS,
-    ...(settings || {}),
-    categories:
-      settings?.categories && settings.categories.length > 0
-        ? settings.categories
-        : DEFAULT_CATEGORIES,
-  };
+  const currentSettings: UserSettings = useMemo(
+    () => ({
+      ...DEFAULT_SETTINGS,
+      ...(settings || {}),
+      categories:
+        settings?.categories && settings.categories.length > 0
+          ? settings.categories
+          : DEFAULT_CATEGORIES,
+    }),
+    [settings]
+  );
 
   const [selectedDate, setSelectedDate] = useState<JalaliDate>(() => getTodayJalali());
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
@@ -78,6 +81,7 @@ export const App: React.FC = () => {
   const isApplyingRemoteRef = useRef(false);
   const initialSyncUserRef = useRef<string | null>(null);
   const pushTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastSyncedSnapshotRef = useRef<string>('');
   const [deferredInstallPrompt, setDeferredInstallPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
   const [isStandalone, setIsStandalone] = useState<boolean>(() =>
@@ -259,6 +263,10 @@ export const App: React.FC = () => {
         });
 
         isApplyingRemoteRef.current = true;
+        lastSyncedSnapshotRef.current = JSON.stringify({
+          tasks: result.mergedTasks,
+          settings: result.mergedSettings,
+        });
         setTasks(result.mergedTasks);
         setSettings(result.mergedSettings);
         setSettingsUpdatedAt(result.settingsUpdatedAt);
@@ -285,11 +293,19 @@ export const App: React.FC = () => {
     runCloudMerge(user.id);
   }, [user, isTasksLoaded, isSettingsLoaded, runCloudMerge]);
 
-  // Debounced (1.5s) push to Supabase on local changes
+  // Debounced (2s) push to Supabase ONLY when tasks or settings actually change
   useEffect(() => {
     if (!user || !isTasksLoaded || !isSettingsLoaded) return;
     if (initialSyncUserRef.current !== user.id) return;
     if (isApplyingRemoteRef.current) return;
+
+    const currentSnapshot = JSON.stringify({
+      tasks: allTasks,
+      settings: currentSettings,
+    });
+    if (currentSnapshot === lastSyncedSnapshotRef.current) {
+      return;
+    }
 
     if (pushTimeoutRef.current) {
       clearTimeout(pushTimeoutRef.current);
@@ -308,13 +324,14 @@ export const App: React.FC = () => {
           settings: currentSettings,
           settingsUpdatedAt,
         });
+        lastSyncedSnapshotRef.current = currentSnapshot;
         setLastSyncedAt(syncedAt);
         setSyncStatus('synced');
       } catch (err) {
         console.warn('Debounced cloud push failed:', err);
         setSyncStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error');
       }
-    }, 1500);
+    }, 2000);
 
     return () => {
       if (pushTimeoutRef.current) {

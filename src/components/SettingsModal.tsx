@@ -462,25 +462,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-xs font-bold text-m3-on-surface">
                 <Cloud className="w-4 h-4 text-m3-primary" />
-                <span>حساب کاربری و همگام‌سازی ابری</span>
+                <span>حساب کاربری</span>
               </div>
-              {user && (
-                <span
-                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                    syncStatus === 'syncing'
-                      ? 'bg-m3-primary-container text-m3-on-primary-container'
-                      : syncStatus === 'offline' || syncStatus === 'error'
-                      ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
-                      : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                  }`}
-                >
-                  {syncStatus === 'syncing'
-                    ? 'در حال همگام‌سازی...'
-                    : syncStatus === 'offline'
-                    ? 'آفلاین'
-                    : syncStatus === 'error'
-                    ? 'خطا در همگام‌سازی'
-                    : 'همگام‌سازی‌شده'}
+              {user && (syncStatus === 'offline' || syncStatus === 'error') && (
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                  {syncStatus === 'offline' ? 'آفلاین' : 'خطا در همگام‌سازی'}
                 </span>
               )}
             </div>
