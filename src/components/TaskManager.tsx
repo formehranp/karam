@@ -482,35 +482,25 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
       {/* SECTION 2: Scrollable Full Month Day Columns with Prev/Next Month */}
       <div className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2 px-1">
-          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5 min-w-0">
-            {JALALI_MONTH_NAMES.map((monthName, idx) => {
-              const monthNum = idx + 1;
-              const isCurrentView = viewMonth.month === monthNum;
-              return (
-                <button
-                  key={monthName}
-                  type="button"
-                  onClick={() => {
-                    const nextView = { year: viewMonth.year, month: monthNum };
-                    setViewMonth(nextView);
-                    const targetDate: JalaliDate =
-                      monthNum === today.month && viewMonth.year === today.year
-                        ? today
-                        : { year: viewMonth.year, month: monthNum, day: 1 };
-                    setActiveDateTab(formatJalaliDateISO(targetDate));
-                    onSelectDate(targetDate);
-                  }}
-                  className={`px-2.5 py-1 rounded-full text-[11px] transition-all whitespace-nowrap flex-shrink-0 ${
-                    isCurrentView
-                      ? 'bg-m3-primary-container text-m3-on-primary-container font-bold shadow-2xs'
-                      : 'text-m3-on-surface-variant hover:bg-m3-surface-container-high hover:text-m3-on-surface font-medium'
-                  }`}
-                >
-                  {monthName}
-                </button>
-              );
-            })}
-          </div>
+          <M3Select
+            value={String(viewMonth.month)}
+            onChange={(val) => {
+              const monthNum = Number(val);
+              const nextView = { year: viewMonth.year, month: monthNum };
+              setViewMonth(nextView);
+              const targetDate: JalaliDate =
+                monthNum === today.month && viewMonth.year === today.year
+                  ? today
+                  : { year: viewMonth.year, month: monthNum, day: 1 };
+              setActiveDateTab(formatJalaliDateISO(targetDate));
+              onSelectDate(targetDate);
+            }}
+            ariaLabel="انتخاب ماه"
+            options={JALALI_MONTH_NAMES.map((monthName, idx) => ({
+              value: String(idx + 1),
+              label: `${monthName} ${toPersianDigits(viewMonth.year)}`,
+            }))}
+          />
 
           <div className="flex items-center gap-1.5 flex-shrink-0">
             {activeDateTab !== todayISO && (
@@ -679,14 +669,14 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="relative">
+        <div className="flex items-center flex-wrap gap-2 w-full md:w-auto">
+          <div className="relative flex-1 min-w-[140px] sm:flex-none">
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="جستجو در تسک‌ها..."
-              className="w-36 sm:w-48 pr-8 pl-3 py-1.5 rounded-xl bg-m3-surface-container-high border-none text-xs text-m3-on-surface placeholder-m3-on-surface-variant/70 focus:ring-1 focus:ring-m3-primary outline-none"
+              className="w-full sm:w-48 pr-8 pl-3 py-1.5 rounded-xl bg-m3-surface-container-high border-none text-xs text-m3-on-surface placeholder-m3-on-surface-variant/70 focus:ring-1 focus:ring-m3-primary outline-none"
             />
             <Search className="w-3.5 h-3.5 text-m3-on-surface-variant absolute right-2.5 top-1/2 -translate-y-1/2" />
           </div>
