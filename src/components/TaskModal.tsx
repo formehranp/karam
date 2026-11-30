@@ -8,10 +8,12 @@ import {
   ChevronLeft,
   Sparkles,
   Repeat,
+  Plus,
 } from 'lucide-react';
 import { Task, TaskPriority, TaskCategory, TaskRecurrence, JalaliDate, CategoryItem } from '../types';
-import { DEFAULT_CATEGORIES } from '../utils/categories';
+import { DEFAULT_CATEGORIES, MAX_CATEGORIES } from '../utils/categories';
 import { WheelTimePicker } from './WheelTimePicker';
+import { CategoryModal } from './CategoryModal';
 import {
   formatJalaliDateISO,
   parseJalaliDateString,
@@ -40,6 +42,7 @@ interface TaskModalProps {
   defaultDate: JalaliDate;
   is24Hour?: boolean;
   categories?: CategoryItem[];
+  onAddCategory?: (category: CategoryItem) => void;
 }
 
 const PRIORITIES: { value: TaskPriority; label: string; color: string }[] = [
@@ -63,6 +66,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   defaultDate,
   is24Hour = false,
   categories = DEFAULT_CATEGORIES,
+  onAddCategory,
 }) => {
   const today = getTodayJalali();
   const [title, setTitle] = useState('');
@@ -76,6 +80,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const [category, setCategory] = useState<TaskCategory>(categories[0]?.id || 'work');
   const [recurrence, setRecurrence] = useState<TaskRecurrence>('none');
   const [error, setError] = useState('');
+  const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
@@ -435,7 +440,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
             <label className="block text-xs font-semibold text-m3-on-surface-variant mb-1.5">
               دسته‌بندی
             </label>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {categories.map((c) => {
                 const isSelected = category === c.id;
                 return (
@@ -462,6 +467,18 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                   </button>
                 );
               })}
+
+              {onAddCategory && categories.length < MAX_CATEGORIES && (
+                <button
+                  type="button"
+                  onClick={() => setIsCategoryModalOpen(true)}
+                  title="افزودن دسته‌بندی جدید"
+                  aria-label="افزودن دسته‌بندی جدید"
+                  className="w-8 h-8 rounded-full flex items-center justify-center bg-m3-primary/10 hover:bg-m3-primary/20 text-m3-primary border border-m3-primary/25 transition-colors"
+                >
+                  <Plus className="w-4 h-4" />
+                </button>
+              )}
             </div>
           </div>
 
@@ -513,6 +530,23 @@ export const TaskModal: React.FC<TaskModalProps> = ({
           </div>
         </form>
       </div>
+
+      {onAddCategory && (
+        <CategoryModal
+          isOpen={isCategoryModalOpen}
+          onClose={() => setIsCategoryModalOpen(false)}
+          existingCategories={categories}
+          onSave={(data) => {
+            const newCat: CategoryItem = {
+              id: `cat-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+              label: data.label,
+              color: data.color,
+            };
+            onAddCategory(newCat);
+            setCategory(newCat.id);
+          }}
+        />
+      )}
     </div>
   );
 };

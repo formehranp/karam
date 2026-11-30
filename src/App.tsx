@@ -7,9 +7,9 @@ import { CalendarModal } from './components/CalendarModal';
 import { SettingsModal } from './components/SettingsModal';
 import { useChromeStorage } from './hooks/useChromeStorage';
 import { useTasks } from './hooks/useTasks';
-import { UserSettings, JalaliDate, QuickLink, Task, SyncStatus } from './types';
+import { UserSettings, JalaliDate, QuickLink, Task, SyncStatus, CategoryItem } from './types';
 import { getTodayJalali } from './utils/jalali';
-import { DEFAULT_CATEGORIES } from './utils/categories';
+import { DEFAULT_CATEGORIES, MAX_CATEGORIES } from './utils/categories';
 import {
   AuthUser,
   getSession,
@@ -400,6 +400,14 @@ export const App: React.FC = () => {
           <TaskManager
             tasks={tasks}
             categories={currentSettings.categories || DEFAULT_CATEGORIES}
+            onAddCategory={(newCat: CategoryItem) => {
+              const base =
+                currentSettings.categories && currentSettings.categories.length > 0
+                  ? currentSettings.categories
+                  : DEFAULT_CATEGORIES;
+              if (base.length >= MAX_CATEGORIES) return;
+              handleUpdateSettings({ categories: [...base, newCat] });
+            }}
             selectedDate={selectedDate}
             onSelectDate={setSelectedDate}
             todayProgress={todayProgress}

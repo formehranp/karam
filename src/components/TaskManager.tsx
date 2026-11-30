@@ -34,6 +34,7 @@ import {
 interface TaskManagerProps {
   tasks: Task[];
   categories?: CategoryItem[];
+  onAddCategory?: (category: CategoryItem) => void;
   selectedDate: JalaliDate;
   onSelectDate: (date: JalaliDate) => void;
   todayProgress: number;
@@ -60,6 +61,7 @@ interface TaskManagerProps {
 export const TaskManager: React.FC<TaskManagerProps> = ({
   tasks,
   categories = DEFAULT_CATEGORIES,
+  onAddCategory,
   selectedDate,
   onSelectDate,
   todayProgress,
@@ -803,6 +805,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
         defaultDate={selectedDate || today}
         is24Hour={is24Hour}
         categories={categories}
+        onAddCategory={onAddCategory}
       />
 
       {/* Modal for Monthly Excel Export (POPUP) */}
