@@ -9,8 +9,17 @@ import {
   Sparkles,
   Repeat,
   Plus,
+  UserCheck,
 } from 'lucide-react';
-import { Task, TaskPriority, TaskCategory, TaskRecurrence, JalaliDate, CategoryItem } from '../types';
+import {
+  Task,
+  TaskPriority,
+  TaskCategory,
+  TaskRecurrence,
+  JalaliDate,
+  CategoryItem,
+  ProjectMember,
+} from '../types';
 import { DEFAULT_CATEGORIES, MAX_CATEGORIES } from '../utils/categories';
 import { WheelTimePicker } from './WheelTimePicker';
 import { CategoryModal } from './CategoryModal';
@@ -37,12 +46,14 @@ interface TaskModalProps {
     priority: TaskPriority;
     category: TaskCategory;
     recurrence: TaskRecurrence;
+    assigneeEmail?: string;
   }) => void;
   initialTask?: Task | null;
   defaultDate: JalaliDate;
   is24Hour?: boolean;
   categories?: CategoryItem[];
   onAddCategory?: (category: CategoryItem) => void;
+  projectMembers?: ProjectMember[];
 }
 
 const PRIORITIES: { value: TaskPriority; label: string; color: string }[] = [
@@ -67,6 +78,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   is24Hour = false,
   categories = DEFAULT_CATEGORIES,
   onAddCategory,
+  projectMembers,
 }) => {
   const today = getTodayJalali();
   const [title, setTitle] = useState('');
@@ -79,8 +91,11 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const [priority, setPriority] = useState<TaskPriority>('medium');
   const [category, setCategory] = useState<TaskCategory>(categories[0]?.id || 'work');
   const [recurrence, setRecurrence] = useState<TaskRecurrence>('none');
+  const [assigneeEmail, setAssigneeEmail] = useState<string>('');
   const [error, setError] = useState('');
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
+
+  const assignableMembers = (projectMembers || []).filter((m) => m.status !== 'declined');
 
   useEffect(() => {
     if (isOpen) {
@@ -93,6 +108,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
         setPriority(initialTask.priority);
         setCategory(initialTask.category);
         setRecurrence(initialTask.recurrence || 'none');
+        setAssigneeEmail(initialTask.assigneeEmail || '');
       } else {
         setTitle('');
         setDescription('');
@@ -101,6 +117,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
         setPriority('medium');
         setCategory(categories[0]?.id || 'work');
         setRecurrence('none');
+        setAssigneeEmail('');
       }
       setShowDatePicker(false);
       setError('');
@@ -139,6 +156,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       priority,
       category,
       recurrence,
+      ...(projectMembers ? { assigneeEmail: assigneeEmail || undefined } : {}),
     });
 
     onClose();
@@ -481,6 +499,52 @@ export const TaskModal: React.FC<TaskModalProps> = ({
               )}
             </div>
           </div>
+
+          {/* Assignee Selector (only for team project tasks) */}
+          {projectMembers && assignableMembers.length > 0 && (
+            <div>
+              <label className="flex items-center gap-1.5 text-xs font-semibold text-m3-on-surface-variant mb-1.5">
+                <UserCheck className="w-3.5 h-3.5 text-m3-primary" />
+                <span>مسئول اجرای تسک</span>
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setAssigneeEmail('')}
+                  className={`text-xs font-medium px-3 py-1.5 rounded-full border transition-all ${
+                    assigneeEmail === ''
+                      ? 'bg-m3-primary text-m3-on-primary border-m3-primary font-bold'
+                      : 'border-m3-outline-variant/30 text-m3-on-surface-variant hover:bg-m3-surface-container-high'
+                  }`}
+                >
+                  تعیین نشده
+                </button>
+                {assignableMembers.map((member) => {
+                  const isSelected = assigneeEmail === member.email;
+                  return (
+                    <button
+                      key={member.id}
+                      type="button"
+                      onClick={() => setAssigneeEmail(member.email)}
+                      className={`flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-full border transition-all ${
+                        isSelected
+                          ? 'bg-m3-primary text-m3-on-primary border-m3-primary font-bold shadow-2xs'
+                          : 'border-m3-outline-variant/30 text-m3-on-surface-variant hover:bg-m3-surface-container-high'
+                      }`}
+                    >
+                      <span dir="ltr">{member.email}</span>
+                      {member.role === 'manager' && (
+                        <span className="text-[10px] opacity-80">(مدیر)</span>
+                      )}
+                      {member.status === 'pending' && (
+                        <span className="text-[10px] opacity-80">(در انتظار)</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <div>
             <label className="flex items-center gap-1.5 text-xs font-semibold text-m3-on-surface-variant mb-1.5">

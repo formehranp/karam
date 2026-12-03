@@ -153,7 +153,9 @@ export const App: React.FC = () => {
     invitations,
     projectTasks,
     createProject,
+    updateProjectName,
     inviteMember,
+    removeMember,
     acceptInvitation,
     declineInvitation,
     addProjectTask,
@@ -463,7 +465,9 @@ export const App: React.FC = () => {
             activeSectionTab={activeSectionTab}
             onChangeSectionTab={setActiveSectionTab}
             onCreateProject={createProject}
+            onUpdateProjectName={updateProjectName}
             onInviteProjectMember={inviteMember}
+            onRemoveProjectMember={removeMember}
             onAddProjectTask={addProjectTask}
             onUpdateProjectTask={updateProjectTask}
             onDeleteProjectTask={deleteProjectTask}

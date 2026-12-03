@@ -5,6 +5,7 @@ import {
   Users,
   FolderKanban,
   Crown,
+  Edit3,
   Layers,
   Inbox,
   ChevronRight,
@@ -76,7 +77,9 @@ interface TaskManagerProps {
   activeSectionTab: string;
   onChangeSectionTab: (tab: string) => void;
   onCreateProject: (name: string, memberEmails: string[]) => Promise<Project>;
+  onUpdateProjectName: (projectId: string, name: string) => Promise<unknown>;
   onInviteProjectMember: (projectId: string, email: string) => Promise<unknown>;
+  onRemoveProjectMember: (projectId: string, memberId: string) => Promise<unknown>;
   onAddProjectTask: (
     projectId: string,
     task: {
@@ -87,6 +90,7 @@ interface TaskManagerProps {
       priority?: TaskPriority;
       category?: TaskCategory;
       recurrence?: TaskRecurrence;
+      assigneeEmail?: string;
     }
   ) => Promise<void> | void;
   onUpdateProjectTask: (id: string, updates: Partial<Task>) => void;
@@ -117,7 +121,9 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
   activeSectionTab,
   onChangeSectionTab,
   onCreateProject,
+  onUpdateProjectName,
   onInviteProjectMember,
+  onRemoveProjectMember,
   onAddProjectTask,
   onUpdateProjectTask,
   onDeleteProjectTask,
@@ -427,11 +433,15 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
     priority: TaskPriority;
     category: TaskCategory;
     recurrence: TaskRecurrence;
+    assigneeEmail?: string;
   }) => {
     if (activeProject) {
       if (!isProjectManager) return;
       if (editingTask) {
-        onUpdateProjectTask(editingTask.id, data);
+        onUpdateProjectTask(editingTask.id, {
+          ...data,
+          assigneeEmail: data.assigneeEmail || '',
+        });
       } else {
         onAddProjectTask(activeProject.id, data);
       }
@@ -552,27 +562,49 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
             {projects.map((project) => {
               const isSelected = activeSectionTab === project.id;
               return (
-                <button
+                <div
                   key={project.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={isSelected}
-                  onClick={() => onChangeSectionTab(project.id)}
-                  className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs md:text-sm font-bold transition-all ${
+                  className={`group/project relative inline-flex items-center rounded-xl transition-all ${
                     isSelected
                       ? 'bg-m3-surface-container-lowest text-m3-primary shadow-sm'
                       : 'text-m3-on-surface-variant hover:text-m3-on-surface'
                   }`}
                 >
-                  <FolderKanban className="w-4 h-4" />
-                  <span className="max-w-[140px] truncate">{project.name}</span>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    onClick={() => onChangeSectionTab(project.id)}
+                    className={`flex items-center gap-1.5 py-2 text-xs md:text-sm font-bold transition-all ${
+                      project.role === 'manager' ? 'pr-3.5 pl-2.5 group-hover/project:pl-8' : 'px-3.5'
+                    }`}
+                  >
+                    <FolderKanban className="w-4 h-4 flex-shrink-0" />
+                    <span className="max-w-[140px] truncate">{project.name}</span>
+                    {project.role === 'manager' && (
+                      <Crown
+                        className="w-3.5 h-3.5 text-amber-500 flex-shrink-0"
+                        aria-label="مدیر پروژه"
+                      />
+                    )}
+                  </button>
+
                   {project.role === 'manager' && (
-                    <Crown
-                      className="w-3.5 h-3.5 text-amber-500 flex-shrink-0"
-                      aria-label="مدیر پروژه"
-                    />
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setManagingProject(project);
+                        setIsProjectModalOpen(true);
+                      }}
+                      className="absolute left-1.5 top-1/2 -translate-y-1/2 p-1 rounded-lg opacity-0 pointer-events-none group-hover/project:opacity-100 group-hover/project:pointer-events-auto focus:opacity-100 focus:pointer-events-auto text-m3-on-surface-variant hover:text-m3-primary hover:bg-m3-primary-container/50 transition-all"
+                      title={`ویرایش پروژه «${project.name}»`}
+                      aria-label={`ویرایش پروژه ${project.name}`}
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                    </button>
                   )}
-                </button>
+                </div>
               );
             })}
           </div>
@@ -948,6 +980,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
         is24Hour={is24Hour}
         categories={categories}
         onAddCategory={onAddCategory}
+        projectMembers={activeProject?.members}
       />
 
       {/* Modal for Monthly Excel Export (POPUP) */}
@@ -980,7 +1013,9 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
             : null
         }
         onCreateProject={onCreateProject}
+        onUpdateProjectName={onUpdateProjectName}
         onInviteMember={onInviteProjectMember}
+        onRemoveMember={onRemoveProjectMember}
         onProjectCreated={(created) => {
           onChangeSectionTab(created.id);
         }}

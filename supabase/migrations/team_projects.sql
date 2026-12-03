@@ -42,11 +42,14 @@ create table if not exists public.project_tasks (
   category text not null default 'work',
   recurrence text,
   habit_series_id text,
+  assignee_email text,
   completed boolean not null default false,
   created_at bigint not null,
   updated_at bigint not null,
   deleted_at bigint
 );
+
+alter table public.project_tasks add column if not exists assignee_email text;
 
 create index if not exists idx_project_tasks_project_id on public.project_tasks(project_id);
 

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check, Trash2, Edit3, Clock, Calendar, Tag, Repeat } from 'lucide-react';
+import { Check, Trash2, Edit3, Clock, Calendar, Tag, Repeat, UserCheck } from 'lucide-react';
 import { Task, TaskPriority, TaskRecurrence, CategoryItem } from '../types';
 import { toPersianDigits, parseJalaliDateString, JALALI_MONTH_NAMES } from '../utils/jalali';
 import { DEFAULT_CATEGORIES, resolveCategory } from '../utils/categories';
@@ -157,6 +157,19 @@ export const TaskItem: React.FC<TaskItemProps> = ({
             <span className="flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-m3-secondary-container text-m3-on-secondary-container">
               <Repeat className="w-3 h-3 opacity-80" />
               <span>{RECURRENCE_LABELS[task.recurrence]}</span>
+            </span>
+          )}
+
+          {task.assigneeEmail && (
+            <span
+              className="flex items-center gap-1 text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-m3-primary-container/70 text-m3-on-primary-container border border-m3-primary/20"
+              title={`مسئول اجرا: ${task.assigneeEmail}`}
+            >
+              <UserCheck className="w-3 h-3 opacity-85 flex-shrink-0" />
+              <span>مسئول:</span>
+              <span dir="ltr" className="font-semibold max-w-[160px] truncate">
+                {task.assigneeEmail}
+              </span>
             </span>
           )}
         </div>

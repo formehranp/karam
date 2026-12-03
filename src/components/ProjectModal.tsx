@@ -22,10 +22,12 @@ interface ProjectModalProps {
   onClose: () => void;
   user: AuthUser | null;
   onSignInWithGoogle: () => void;
-  /** When provided, modal opens in "manage / invite members" mode for this project */
+  /** When provided, modal opens in "edit / manage members" mode for this project */
   existingProject?: Project | null;
   onCreateProject: (name: string, memberEmails: string[]) => Promise<Project>;
+  onUpdateProjectName?: (projectId: string, name: string) => Promise<unknown>;
   onInviteMember?: (projectId: string, email: string) => Promise<unknown>;
+  onRemoveMember?: (projectId: string, memberId: string) => Promise<unknown>;
   onProjectCreated?: (project: Project) => void;
 }
 
@@ -36,7 +38,9 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
   onSignInWithGoogle,
   existingProject = null,
   onCreateProject,
+  onUpdateProjectName,
   onInviteMember,
+  onRemoveMember,
   onProjectCreated,
 }) => {
   const [projectName, setProjectName] = useState('');
@@ -137,8 +141,33 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isManageMode) {
-      onClose();
+    if (isManageMode && existingProject) {
+      if (existingProject.role !== 'manager' || !onUpdateProjectName) {
+        onClose();
+        return;
+      }
+
+      const trimmedName = projectName.trim();
+      if (!trimmedName) {
+        setError('لطفاً نام پروژه را وارد کنید.');
+        return;
+      }
+
+      if (trimmedName === existingProject.name) {
+        onClose();
+        return;
+      }
+
+      setError(null);
+      setIsSubmitting(true);
+      try {
+        await onUpdateProjectName(existingProject.id, trimmedName);
+        onClose();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'خطا در ویرایش نام پروژه');
+      } finally {
+        setIsSubmitting(false);
+      }
       return;
     }
 
@@ -198,11 +227,17 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
             </div>
             <div>
               <h3 id="project-modal-title" className="text-base font-bold text-m3-on-surface">
-                {isManageMode ? `اعضای پروژه «${existingProject?.name}»` : 'افزودن پروژه تیمی جدید'}
+                {isManageMode
+                  ? existingProject?.role === 'manager'
+                    ? `ویرایش پروژه «${existingProject?.name}»`
+                    : `اعضای پروژه «${existingProject?.name}»`
+                  : 'افزودن پروژه تیمی جدید'}
               </h3>
               <p className="text-[11px] text-m3-on-surface-variant">
                 {isManageMode
-                  ? 'مدیریت اعضا و دعوت هم‌تیمی جدید با جیمیل'
+                  ? existingProject?.role === 'manager'
+                    ? 'ویرایش نام پروژه، مدیریت اعضا و دعوت هم‌تیمی جدید با جیمیل'
+                    : 'مشاهده اعضای این پروژه'
                   : 'پروژه بسازید و هم‌تیمی‌ها را با جیمیل دعوت کنید'}
               </p>
             </div>
@@ -243,8 +278,8 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="p-6 flex flex-col gap-4 overflow-y-auto">
-            {/* Project Name (create mode) */}
-            {!isManageMode && (
+            {/* Project Name (create mode or manager edit mode) */}
+            {(!isManageMode || existingProject?.role === 'manager') && (
               <div className="flex flex-col gap-1.5">
                 <label
                   htmlFor="project-name-input"
@@ -259,7 +294,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                   onChange={(e) => setProjectName(e.target.value)}
                   placeholder="مثلاً: طراحی سایت، کمپین فروش، تیم محصول..."
                   className="w-full px-3.5 py-2.5 rounded-2xl bg-m3-surface-container-high border border-m3-outline-variant/30 text-sm text-m3-on-surface placeholder-m3-on-surface-variant/60 focus:border-m3-primary focus:ring-1 focus:ring-m3-primary outline-none"
-                  autoFocus
+                  autoFocus={!isManageMode}
                 />
               </div>
             )}
@@ -398,6 +433,32 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                             <span>رد شده</span>
                           </span>
                         )}
+                        {existingProject.role === 'manager' &&
+                          member.role !== 'manager' &&
+                          onRemoveMember && (
+                            <button
+                              type="button"
+                              disabled={isSubmitting}
+                              onClick={async () => {
+                                setError(null);
+                                setIsSubmitting(true);
+                                try {
+                                  await onRemoveMember(existingProject.id, member.id);
+                                } catch (err) {
+                                  setError(
+                                    err instanceof Error ? err.message : 'خطا در حذف عضو'
+                                  );
+                                } finally {
+                                  setIsSubmitting(false);
+                                }
+                              }}
+                              className="p-1 rounded-full text-m3-on-surface-variant hover:text-m3-error hover:bg-m3-error-container/40 transition-colors disabled:opacity-50"
+                              title="حذف عضو"
+                              aria-label={`حذف ${member.email}`}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                       </div>
                     </div>
                   ))}
@@ -418,16 +479,22 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                 onClick={onClose}
                 className="px-4 py-2 rounded-full text-xs font-bold text-m3-on-surface-variant hover:bg-m3-surface-container-high transition-colors"
               >
-                {isManageMode ? 'بستن' : 'انصراف'}
+                {isManageMode && existingProject?.role !== 'manager' ? 'بستن' : 'انصراف'}
               </button>
-              {!isManageMode && (
+              {(!isManageMode || existingProject?.role === 'manager') && (
                 <button
                   type="submit"
                   disabled={isSubmitting}
                   className="flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-m3-primary text-m3-on-primary hover:opacity-90 active:scale-95 text-xs font-bold transition-all shadow-sm disabled:opacity-50"
                 >
                   <FolderPlus className="w-4 h-4" />
-                  <span>{isSubmitting ? 'در حال ایجاد...' : 'ایجاد پروژه'}</span>
+                  <span>
+                    {isSubmitting
+                      ? 'در حال ذخیره...'
+                      : isManageMode
+                      ? 'ذخیره تغییرات'
+                      : 'ایجاد پروژه'}
+                  </span>
                 </button>
               )}
             </div>

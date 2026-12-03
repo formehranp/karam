@@ -26,6 +26,7 @@ export interface Task {
   deletedAt?: number | null;
   projectId?: string;
   createdBy?: string;
+  assigneeEmail?: string;
 }
 
 export type ProjectRole = 'manager' | 'member';

@@ -15,7 +15,9 @@ import {
   fetchProjectTasks,
   fetchUserProjectsAndInvitations,
   inviteProjectMember as inviteProjectMemberRemote,
+  removeProjectMember as removeProjectMemberRemote,
   respondToInvitation,
+  updateProjectName as updateProjectNameRemote,
   updateProjectTaskRemote,
 } from '../services/projects';
 import { formatJalaliDateISO, getTodayJalali } from '../utils/jalali';
@@ -123,6 +125,27 @@ export function useProjects(user: AuthUser | null) {
     [user]
   );
 
+  const updateProjectName = useCallback(async (projectId: string, name: string) => {
+    const updatedName = await updateProjectNameRemote(projectId, name);
+    setProjects((prev) =>
+      prev.map((p) =>
+        p.id === projectId ? { ...p, name: updatedName, updatedAt: Date.now() } : p
+      )
+    );
+    return updatedName;
+  }, []);
+
+  const removeMember = useCallback(async (projectId: string, memberId: string) => {
+    await removeProjectMemberRemote(memberId);
+    setProjects((prev) =>
+      prev.map((p) =>
+        p.id === projectId
+          ? { ...p, members: p.members.filter((m) => m.id !== memberId) }
+          : p
+      )
+    );
+  }, []);
+
   const inviteMember = useCallback(
     async (projectId: string, email: string) => {
       if (!user) {
@@ -188,6 +211,7 @@ export function useProjects(user: AuthUser | null) {
         priority?: TaskPriority;
         category?: TaskCategory;
         recurrence?: TaskRecurrence;
+        assigneeEmail?: string;
       }
     ) => {
       if (!user) return;
@@ -205,6 +229,7 @@ export function useProjects(user: AuthUser | null) {
         ...(data.recurrence && data.recurrence !== 'none'
           ? { recurrence: data.recurrence }
           : {}),
+        ...(data.assigneeEmail ? { assigneeEmail: data.assigneeEmail } : {}),
         completed: false,
         createdAt: now,
         updatedAt: now,
@@ -289,7 +314,9 @@ export function useProjects(user: AuthUser | null) {
     clearError: () => setError(null),
     refreshProjects,
     createProject,
+    updateProjectName,
     inviteMember,
+    removeMember,
     acceptInvitation,
     declineInvitation,
     addProjectTask,

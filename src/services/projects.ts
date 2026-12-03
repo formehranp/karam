@@ -45,6 +45,7 @@ interface RemoteProjectTaskRow {
   category: TaskCategory;
   recurrence: TaskRecurrence | null;
   habit_series_id: string | null;
+  assignee_email?: string | null;
   completed: boolean;
   created_at: number;
   updated_at: number;
@@ -88,6 +89,7 @@ function remoteProjectTaskToTask(row: RemoteProjectTaskRow): Task {
     category: row.category || 'work',
     ...(row.recurrence && row.recurrence !== 'none' ? { recurrence: row.recurrence } : {}),
     ...(row.habit_series_id ? { habitSeriesId: row.habit_series_id } : {}),
+    ...(row.assignee_email ? { assigneeEmail: normalizeEmail(row.assignee_email) } : {}),
     completed: Boolean(row.completed),
     createdAt: Number(row.created_at) || Date.now(),
     updatedAt: Number(row.updated_at) || Number(row.created_at) || Date.now(),
@@ -364,6 +366,52 @@ export async function createProject(params: {
 }
 
 /**
+ * Updates a project's name (manager only via RLS).
+ */
+export async function updateProjectName(projectId: string, name: string): Promise<string> {
+  if (!supabase) {
+    throw new Error('اتصال به Supabase پیکربندی نشده است.');
+  }
+
+  const trimmed = name.trim();
+  if (!trimmed) {
+    throw new Error('نام پروژه نمی‌تواند خالی باشد.');
+  }
+
+  const { error } = await supabase
+    .from('projects')
+    .update({
+      name: trimmed,
+      updated_at: Date.now(),
+    })
+    .eq('id', projectId);
+
+  if (error) {
+    throw formatSupabaseError(error, 'خطا در ویرایش نام پروژه');
+  }
+
+  return trimmed;
+}
+
+/**
+ * Removes a member from a project (manager only via RLS).
+ */
+export async function removeProjectMember(memberId: string): Promise<void> {
+  if (!supabase) {
+    throw new Error('اتصال به Supabase پیکربندی نشده است.');
+  }
+
+  const { error } = await supabase
+    .from('project_members')
+    .delete()
+    .eq('id', memberId);
+
+  if (error) {
+    throw formatSupabaseError(error, 'خطا در حذف عضو از پروژه');
+  }
+}
+
+/**
  * Invites a new member (or re-invites a declined member) to an existing project.
  */
 export async function inviteProjectMember(params: {
@@ -503,6 +551,7 @@ export async function createProjectTask(params: {
       category: task.category,
       recurrence: task.recurrence && task.recurrence !== 'none' ? task.recurrence : null,
       habit_series_id: task.habitSeriesId ?? null,
+      assignee_email: task.assigneeEmail ? normalizeEmail(task.assigneeEmail) : null,
       completed: task.completed,
       created_at: task.createdAt,
       updated_at: now,
@@ -541,6 +590,9 @@ export async function updateProjectTaskRemote(
   if (updates.category !== undefined) payload.category = updates.category;
   if (updates.recurrence !== undefined) {
     payload.recurrence = updates.recurrence !== 'none' ? updates.recurrence : null;
+  }
+  if (updates.assigneeEmail !== undefined) {
+    payload.assignee_email = updates.assigneeEmail ? normalizeEmail(updates.assigneeEmail) : null;
   }
   if (updates.completed !== undefined) payload.completed = updates.completed;
   if (updates.deletedAt !== undefined) payload.deleted_at = updates.deletedAt;
