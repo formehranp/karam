@@ -51,6 +51,8 @@ interface RemoteProjectTaskRow {
   deleted_at: number | null;
 }
 
+export const MAX_PROJECT_INVITEES = 5;
+
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
@@ -233,6 +235,10 @@ export async function createProject(params: {
     )
   );
 
+  if (uniqueInvitees.length > MAX_PROJECT_INVITEES) {
+    throw new Error(`حداکثر می‌توانید تا ${MAX_PROJECT_INVITEES} نفر را به هر پروژه دعوت کنید.`);
+  }
+
   const memberInserts = [
     {
       project_id: createdRow.id,
@@ -292,6 +298,27 @@ export async function inviteProjectMember(params: {
   const email = normalizeEmail(params.email);
   if (!isValidEmail(email)) {
     throw new Error('لطفاً یک آدرس جیمیل / ایمیل معتبر وارد کنید.');
+  }
+
+  // Enforce max 5 invited teammates per project (excluding manager and declined rows)
+  const { data: existingMembers, error: countError } = await supabase
+    .from('project_members')
+    .select('email, role, status')
+    .eq('project_id', params.projectId);
+
+  if (countError) {
+    throw formatSupabaseError(countError, 'خطا در بررسی ظرفیت اعضای پروژه');
+  }
+
+  const activeInvitees = (existingMembers || []).filter(
+    (m) =>
+      m.role !== 'manager' &&
+      m.status !== 'declined' &&
+      normalizeEmail(m.email) !== email
+  );
+
+  if (activeInvitees.length >= MAX_PROJECT_INVITEES) {
+    throw new Error('ظرفیت دعوت این پروژه تکمیل است (حداکثر ۵ نفر).');
   }
 
   const now = Date.now();

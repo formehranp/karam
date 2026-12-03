@@ -14,7 +14,8 @@ import {
 } from 'lucide-react';
 import { AuthUser } from '../services/auth';
 import { Project } from '../types';
-import { isValidEmail, normalizeEmail } from '../services/projects';
+import { isValidEmail, MAX_PROJECT_INVITEES, normalizeEmail } from '../services/projects';
+import { toPersianDigits } from '../utils/jalali';
 
 interface ProjectModalProps {
   isOpen: boolean;
@@ -46,6 +47,11 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
 
   const isManageMode = Boolean(existingProject);
   const currentUserEmail = normalizeEmail(user?.email || '');
+
+  const currentInviteeCount = isManageMode && existingProject
+    ? existingProject.members.filter((m) => m.role !== 'manager' && m.status !== 'declined').length
+    : invitedEmails.length;
+  const isInviteLimitReached = currentInviteeCount >= MAX_PROJECT_INVITEES;
 
   useEffect(() => {
     if (isOpen) {
@@ -83,6 +89,11 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
     }
 
     if (isManageMode && existingProject) {
+      if (isInviteLimitReached) {
+        setError(`حداکثر می‌توانید تا ${toPersianDigits(MAX_PROJECT_INVITEES)} نفر را به هر پروژه دعوت کنید.`);
+        return;
+      }
+
       const alreadyExists = existingProject.members.some(
         (m) => m.email === normalized && m.status !== 'declined'
       );
@@ -102,6 +113,11 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
       } finally {
         setIsSubmitting(false);
       }
+      return;
+    }
+
+    if (invitedEmails.length >= MAX_PROJECT_INVITEES) {
+      setError(`حداکثر می‌توانید تا ${toPersianDigits(MAX_PROJECT_INVITEES)} نفر را به هر پروژه دعوت کنید.`);
       return;
     }
 
@@ -141,6 +157,10 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
         return;
       }
       if (pendingEmail !== currentUserEmail && !finalEmails.includes(pendingEmail)) {
+        if (finalEmails.length >= MAX_PROJECT_INVITEES) {
+          setError(`حداکثر می‌توانید تا ${toPersianDigits(MAX_PROJECT_INVITEES)} نفر را به هر پروژه دعوت کنید.`);
+          return;
+        }
         finalEmails.push(pendingEmail);
       }
     }
@@ -258,12 +278,21 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
             {/* Invite teammates by Gmail */}
             {(!isManageMode || existingProject?.role === 'manager') && (
               <div className="flex flex-col gap-1.5">
-                <label
-                  htmlFor="project-member-email"
-                  className="text-xs font-bold text-m3-on-surface"
-                >
-                  افراد پروژه (دعوت با جیمیل)
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="project-member-email"
+                    className="text-xs font-bold text-m3-on-surface"
+                  >
+                    افراد پروژه (دعوت با جیمیل)
+                  </label>
+                  <span
+                    className={`text-[11px] font-bold ${
+                      isInviteLimitReached ? 'text-amber-600 dark:text-amber-400' : 'text-m3-on-surface-variant'
+                    }`}
+                  >
+                    {toPersianDigits(currentInviteeCount)} از {toPersianDigits(MAX_PROJECT_INVITEES)} نفر
+                  </span>
+                </div>
                 <div className="flex items-center gap-2">
                   <div className="relative flex-1">
                     <input
@@ -271,6 +300,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                       type="email"
                       dir="ltr"
                       value={emailInput}
+                      disabled={isSubmitting || isInviteLimitReached}
                       onChange={(e) => setEmailInput(e.target.value)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') {
@@ -278,23 +308,27 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                           handleAddEmail();
                         }
                       }}
-                      placeholder="teammate@gmail.com"
-                      className="w-full pl-3.5 pr-9 py-2.5 rounded-2xl bg-m3-surface-container-high border border-m3-outline-variant/30 text-xs text-m3-on-surface placeholder-m3-on-surface-variant/60 focus:border-m3-primary focus:ring-1 focus:ring-m3-primary outline-none text-left"
+                      placeholder={
+                        isInviteLimitReached ? 'ظرفیت ۵ نفر تکمیل شد' : 'teammate@gmail.com'
+                      }
+                      className="w-full pl-3.5 pr-9 py-2.5 rounded-2xl bg-m3-surface-container-high border border-m3-outline-variant/30 text-xs text-m3-on-surface placeholder-m3-on-surface-variant/60 focus:border-m3-primary focus:ring-1 focus:ring-m3-primary outline-none text-left disabled:opacity-50 disabled:cursor-not-allowed"
                     />
                     <Mail className="w-4 h-4 text-m3-on-surface-variant absolute right-3 top-1/2 -translate-y-1/2" />
                   </div>
                   <button
                     type="button"
                     onClick={handleAddEmail}
-                    disabled={isSubmitting}
-                    className="flex items-center gap-1 px-3.5 py-2.5 rounded-2xl bg-m3-secondary-container text-m3-on-secondary-container hover:opacity-90 active:scale-95 text-xs font-bold transition-all flex-shrink-0 disabled:opacity-50"
+                    disabled={isSubmitting || isInviteLimitReached}
+                    className="flex items-center gap-1 px-3.5 py-2.5 rounded-2xl bg-m3-secondary-container text-m3-on-secondary-container hover:opacity-90 active:scale-95 text-xs font-bold transition-all flex-shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <Plus className="w-4 h-4" />
                     <span>دعوت</span>
                   </button>
                 </div>
                 <p className="text-[11px] text-m3-on-surface-variant">
-                  فرد دعوت‌شده در صفحه کارام خود پاپ‌آپ دعوت را می‌بیند و می‌تواند قبول یا رد کند.
+                  {isInviteLimitReached
+                    ? `به حداکثر ظرفیت دعوت (${toPersianDigits(MAX_PROJECT_INVITEES)} نفر) رسیده‌اید.`
+                    : `تا ${toPersianDigits(MAX_PROJECT_INVITEES)} هم‌تیمی می‌توانید دعوت کنید؛ فرد دعوت‌شده در صفحه کارام خود پاپ‌آپ دعوت را می‌بیند.`}
                 </p>
               </div>
             )}
