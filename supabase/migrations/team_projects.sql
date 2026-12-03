@@ -208,7 +208,83 @@ create policy "project_tasks_delete" on public.project_tasks
   for delete
   using (public.is_project_manager(project_id));
 
--- 9. Enable Realtime for live invitations and project task sync
+-- 9. Atomic RPC for creating a project + manager + up to 5 invited members
+create or replace function public.create_team_project(
+  p_name text,
+  p_member_emails text[] default '{}'::text[]
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_owner_email text := lower(trim(coalesce(auth.jwt() ->> 'email', '')));
+  v_project_id uuid;
+  v_now bigint := (extract(epoch from now()) * 1000)::bigint;
+  v_email text;
+  v_clean_emails text[] := '{}'::text[];
+begin
+  if v_uid is null then
+    raise exception 'Not authenticated' using errcode = '42501';
+  end if;
+
+  if trim(coalesce(p_name, '')) = '' then
+    raise exception 'Project name is required' using errcode = '22023';
+  end if;
+
+  if v_owner_email = '' then
+    select lower(trim(coalesce(u.email, ''))) into v_owner_email
+    from auth.users u
+    where u.id = v_uid;
+  end if;
+
+  foreach v_email in array coalesce(p_member_emails, '{}'::text[]) loop
+    v_email := lower(trim(coalesce(v_email, '')));
+    if v_email <> '' and v_email <> v_owner_email and not (v_email = any(v_clean_emails)) then
+      v_clean_emails := array_append(v_clean_emails, v_email);
+    end if;
+  end loop;
+
+  if coalesce(array_length(v_clean_emails, 1), 0) > 5 then
+    raise exception 'Maximum 5 invitees allowed per project' using errcode = '22023';
+  end if;
+
+  insert into public.projects (name, owner_id, owner_email, created_at, updated_at)
+  values (trim(p_name), v_uid, v_owner_email, v_now, v_now)
+  returning id into v_project_id;
+
+  insert into public.project_members (
+    project_id, user_id, email, role, status, invited_by, created_at, updated_at
+  ) values (
+    v_project_id, v_uid, v_owner_email, 'manager', 'accepted', v_uid, v_now, v_now
+  );
+
+  foreach v_email in array v_clean_emails loop
+    insert into public.project_members (
+      project_id, user_id, email, role, status, invited_by, created_at, updated_at
+    ) values (
+      v_project_id, null, v_email, 'member', 'pending', v_uid, v_now, v_now
+    )
+    on conflict (project_id, email) do nothing;
+  end loop;
+
+  return v_project_id;
+end;
+$$;
+
+-- 10. Explicit grants for authenticated role
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on table public.projects to authenticated;
+grant select, insert, update, delete on table public.project_members to authenticated;
+grant select, insert, update, delete on table public.project_tasks to authenticated;
+grant execute on function public.is_project_manager(uuid) to authenticated;
+grant execute on function public.is_project_member(uuid) to authenticated;
+grant execute on function public.is_project_invited_or_member(uuid) to authenticated;
+grant execute on function public.create_team_project(text, text[]) to authenticated;
+
+-- 11. Enable Realtime for live invitations and project task sync
 do $$
 begin
   alter publication supabase_realtime add table public.projects;

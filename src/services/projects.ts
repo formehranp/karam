@@ -101,13 +101,21 @@ function remoteProjectTaskToTask(row: RemoteProjectTaskRow): Task {
 function formatSupabaseError(err: unknown, fallback: string): Error {
   if (err && typeof err === 'object' && 'code' in err) {
     const code = String((err as { code?: string }).code || '');
+    const msg = 'message' in err ? String((err as { message?: string }).message || '') : '';
     if (code === '42P01' || code === 'PGRST205') {
       return new Error(
         'جداول پروژه‌های تیمی در Supabase ساخته نشده‌اند. لطفاً فایل supabase/migrations/team_projects.sql را در SQL Editor اجرا کنید.'
       );
     }
     if (code === '42501') {
-      return new Error('شما مجوز انجام این عملیات را ندارید.');
+      return new Error(
+        msg
+          ? `شما مجوز انجام این عملیات را ندارید (${msg}).`
+          : 'شما مجوز انجام این عملیات را ندارید.'
+      );
+    }
+    if (msg) {
+      return new Error(msg);
     }
   }
   if (err instanceof Error) return err;
@@ -208,6 +216,91 @@ export async function createProject(params: {
   const now = Date.now();
   const ownerEmail = normalizeEmail(params.user.email || '');
 
+  // Deduplicate and sanitize invited emails (excluding owner)
+  const uniqueInvitees = Array.from(
+    new Set(
+      params.memberEmails
+        .map(normalizeEmail)
+        .filter((email) => email && isValidEmail(email) && email !== ownerEmail)
+    )
+  );
+
+  if (uniqueInvitees.length > MAX_PROJECT_INVITEES) {
+    throw new Error(`حداکثر می‌توانید تا ${MAX_PROJECT_INVITEES} نفر را به هر پروژه دعوت کنید.`);
+  }
+
+  // Prefer atomic SECURITY DEFINER RPC (avoids RLS issues & orphan projects)
+  const { data: rpcProjectId, error: rpcError } = await supabase.rpc('create_team_project', {
+    p_name: trimmedName,
+    p_member_emails: uniqueInvitees,
+  });
+
+  if (!rpcError && rpcProjectId) {
+    const projectId = String(rpcProjectId);
+    const [projectRes, membersRes] = await Promise.all([
+      supabase.from('projects').select('*').eq('id', projectId).single(),
+      supabase.from('project_members').select('*').eq('project_id', projectId),
+    ]);
+
+    if (!projectRes.error && projectRes.data) {
+      const createdRow = projectRes.data as RemoteProjectRow;
+      return {
+        id: createdRow.id,
+        name: createdRow.name,
+        ownerId: createdRow.owner_id,
+        ownerEmail: normalizeEmail(createdRow.owner_email),
+        role: 'manager',
+        members: ((membersRes.data || []) as RemoteProjectMemberRow[]).map(remoteMemberToLocal),
+        createdAt: Number(createdRow.created_at) || now,
+        updatedAt: Number(createdRow.updated_at) || now,
+      };
+    }
+
+    return {
+      id: projectId,
+      name: trimmedName,
+      ownerId: params.user.id,
+      ownerEmail,
+      role: 'manager',
+      members: [
+        {
+          id: `local-owner-${now}`,
+          projectId,
+          userId: params.user.id,
+          email: ownerEmail,
+          role: 'manager',
+          status: 'accepted',
+          invitedBy: params.user.id,
+          createdAt: now,
+          updatedAt: now,
+        },
+        ...uniqueInvitees.map((email, i) => ({
+          id: `local-inv-${now}-${i}`,
+          projectId,
+          userId: null,
+          email,
+          role: 'member' as ProjectRole,
+          status: 'pending' as ProjectMemberStatus,
+          invitedBy: params.user.id,
+          createdAt: now,
+          updatedAt: now,
+        })),
+      ],
+      createdAt: now,
+      updatedAt: now,
+    };
+  }
+
+  const rpcMissing =
+    rpcError &&
+    (rpcError.code === 'PGRST202' ||
+      rpcError.code === '42883' ||
+      rpcError.message?.toLowerCase().includes('create_team_project'));
+
+  if (rpcError && !rpcMissing) {
+    throw formatSupabaseError(rpcError, 'خطا در ایجاد پروژه جدید');
+  }
+
   const { data: projectData, error: projectError } = await supabase
     .from('projects')
     .insert({
@@ -225,19 +318,6 @@ export async function createProject(params: {
   }
 
   const createdRow = projectData as RemoteProjectRow;
-
-  // Deduplicate and sanitize invited emails (excluding owner)
-  const uniqueInvitees = Array.from(
-    new Set(
-      params.memberEmails
-        .map(normalizeEmail)
-        .filter((email) => email && isValidEmail(email) && email !== ownerEmail)
-    )
-  );
-
-  if (uniqueInvitees.length > MAX_PROJECT_INVITEES) {
-    throw new Error(`حداکثر می‌توانید تا ${MAX_PROJECT_INVITEES} نفر را به هر پروژه دعوت کنید.`);
-  }
 
   const memberInserts = [
     {
