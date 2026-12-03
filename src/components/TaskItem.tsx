@@ -7,6 +7,7 @@ import { DEFAULT_CATEGORIES, resolveCategory } from '../utils/categories';
 interface TaskItemProps {
   task: Task;
   categories?: CategoryItem[];
+  canManage?: boolean;
   onToggle: (id: string) => void;
   onDelete: (id: string) => void;
   onEdit: (task: Task) => void;
@@ -45,6 +46,7 @@ const RECURRENCE_LABELS: Record<Exclude<TaskRecurrence, 'none'>, string> = {
 export const TaskItem: React.FC<TaskItemProps> = ({
   task,
   categories = DEFAULT_CATEGORIES,
+  canManage = true,
   onToggle,
   onDelete,
   onEdit,
@@ -90,25 +92,27 @@ export const TaskItem: React.FC<TaskItemProps> = ({
             {task.title}
           </p>
 
-          {/* Action buttons (hover & focus-within visible on desktop, always visible on mobile) */}
-          <div className="flex items-center gap-1 opacity-90 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 transition-opacity flex-shrink-0">
-            <button
-              onClick={() => onEdit(task)}
-              className="p-1.5 rounded-full hover:bg-m3-surface-container-high text-m3-on-surface-variant hover:text-m3-primary transition-colors"
-              title="ویرایش"
-              aria-label="ویرایش کار"
-            >
-              <Edit3 className="w-4 h-4" />
-            </button>
-            <button
-              onClick={() => onDelete(task.id)}
-              className="p-1.5 rounded-full hover:bg-m3-surface-container-high text-m3-on-surface-variant hover:text-m3-error transition-colors"
-              title="حذف"
-              aria-label="حذف کار"
-            >
-              <Trash2 className="w-4 h-4" />
-            </button>
-          </div>
+          {/* Action buttons (only shown when user can manage/edit/delete the task) */}
+          {canManage && (
+            <div className="flex items-center gap-1 opacity-90 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 transition-opacity flex-shrink-0">
+              <button
+                onClick={() => onEdit(task)}
+                className="p-1.5 rounded-full hover:bg-m3-surface-container-high text-m3-on-surface-variant hover:text-m3-primary transition-colors"
+                title="ویرایش"
+                aria-label="ویرایش کار"
+              >
+                <Edit3 className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => onDelete(task.id)}
+                className="p-1.5 rounded-full hover:bg-m3-surface-container-high text-m3-on-surface-variant hover:text-m3-error transition-colors"
+                title="حذف"
+                aria-label="حذف کار"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </div>
+          )}
         </div>
 
         {task.description && (

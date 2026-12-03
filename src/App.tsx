@@ -5,8 +5,10 @@ import { QuickLinks } from './components/QuickLinks';
 import { TaskManager } from './components/TaskManager';
 import { CalendarModal } from './components/CalendarModal';
 import { SettingsModal } from './components/SettingsModal';
+import { ProjectInvitationModal } from './components/ProjectInvitationModal';
 import { useChromeStorage } from './hooks/useChromeStorage';
 import { useTasks } from './hooks/useTasks';
+import { useProjects } from './hooks/useProjects';
 import { UserSettings, JalaliDate, QuickLink, Task, SyncStatus, CategoryItem } from './types';
 import { getTodayJalali } from './utils/jalali';
 import { DEFAULT_CATEGORIES, MAX_CATEGORIES } from './utils/categories';
@@ -69,6 +71,7 @@ export const App: React.FC = () => {
   );
 
   const [selectedDate, setSelectedDate] = useState<JalaliDate>(() => getTodayJalali());
+  const [activeSectionTab, setActiveSectionTab] = useState<string>('daily');
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
@@ -144,6 +147,21 @@ export const App: React.FC = () => {
     toggleTask,
     getTasksCountForDate,
   } = useTasks();
+
+  const {
+    projects,
+    invitations,
+    projectTasks,
+    createProject,
+    inviteMember,
+    acceptInvitation,
+    declineInvitation,
+    addProjectTask,
+    updateProjectTask,
+    deleteProjectTask,
+    restoreProjectTask,
+    toggleProjectTask,
+  } = useProjects(user);
 
   // Apply Theme Mode (Light/Dark/System) and Color Theme to HTML document
   useEffect(() => {
@@ -438,6 +456,19 @@ export const App: React.FC = () => {
             onRestoreTask={restoreTask}
             onRestoreTasks={restoreTasks}
             onToggleTask={toggleTask}
+            user={user}
+            onSignInWithGoogle={handleGoogleSignIn}
+            projects={projects}
+            projectTasks={projectTasks}
+            activeSectionTab={activeSectionTab}
+            onChangeSectionTab={setActiveSectionTab}
+            onCreateProject={createProject}
+            onInviteProjectMember={inviteMember}
+            onAddProjectTask={addProjectTask}
+            onUpdateProjectTask={updateProjectTask}
+            onDeleteProjectTask={deleteProjectTask}
+            onRestoreProjectTask={restoreProjectTask}
+            onToggleProjectTask={toggleProjectTask}
           />
         </main>
       </div>
@@ -487,6 +518,16 @@ export const App: React.FC = () => {
         onSignOut={handleSignOut}
         canInstallPwa={!isStandalone && Boolean(deferredInstallPrompt)}
         onInstallPwa={handleInstallPwa}
+      />
+
+      {/* Team Project Invitation Pop-up */}
+      <ProjectInvitationModal
+        invitations={invitations}
+        onAccept={async (invitation) => {
+          await acceptInvitation(invitation);
+          setActiveSectionTab(invitation.projectId);
+        }}
+        onDecline={declineInvitation}
       />
     </div>
   );

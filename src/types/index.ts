@@ -24,6 +24,44 @@ export interface Task {
   createdAt: number;
   updatedAt?: number;
   deletedAt?: number | null;
+  projectId?: string;
+  createdBy?: string;
+}
+
+export type ProjectRole = 'manager' | 'member';
+
+export type ProjectMemberStatus = 'pending' | 'accepted' | 'declined';
+
+export interface ProjectMember {
+  id: string;
+  projectId: string;
+  userId?: string | null;
+  email: string;
+  role: ProjectRole;
+  status: ProjectMemberStatus;
+  invitedBy?: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  ownerId: string;
+  ownerEmail: string;
+  role: ProjectRole;
+  members: ProjectMember[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ProjectInvitation {
+  memberId: string;
+  projectId: string;
+  projectName: string;
+  ownerEmail: string;
+  invitedEmail: string;
+  createdAt: number;
 }
 
 export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'offline' | 'error';

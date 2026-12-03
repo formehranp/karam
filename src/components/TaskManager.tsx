@@ -3,6 +3,8 @@ import {
   Plus,
   CheckCircle2,
   Users,
+  FolderKanban,
+  Crown,
   Layers,
   Inbox,
   ChevronRight,
@@ -10,12 +12,22 @@ import {
   RotateCcw,
   History,
 } from 'lucide-react';
-import { Task, TaskPriority, TaskCategory, TaskRecurrence, JalaliDate, CategoryItem } from '../types';
+import {
+  Task,
+  TaskPriority,
+  TaskCategory,
+  TaskRecurrence,
+  JalaliDate,
+  CategoryItem,
+  Project,
+} from '../types';
+import { AuthUser } from '../services/auth';
 import { DEFAULT_CATEGORIES } from '../utils/categories';
 import { TaskItem } from './TaskItem';
 import { TaskModal } from './TaskModal';
 import { TaskExportModal } from './TaskExportModal';
 import { HabitDeleteModal } from './HabitDeleteModal';
+import { ProjectModal } from './ProjectModal';
 import { ExportIcon } from './ExportIcon';
 import { M3Select } from './M3Select';
 import {
@@ -56,6 +68,31 @@ interface TaskManagerProps {
   onRestoreTask: (task: Task) => void;
   onRestoreTasks: (tasks: Task[]) => void;
   onToggleTask: (id: string) => void;
+  // Team Projects
+  user: AuthUser | null;
+  onSignInWithGoogle: () => void;
+  projects: Project[];
+  projectTasks: Task[];
+  activeSectionTab: string;
+  onChangeSectionTab: (tab: string) => void;
+  onCreateProject: (name: string, memberEmails: string[]) => Promise<Project>;
+  onInviteProjectMember: (projectId: string, email: string) => Promise<unknown>;
+  onAddProjectTask: (
+    projectId: string,
+    task: {
+      title: string;
+      description?: string;
+      dueDate?: string;
+      reminderTime?: string;
+      priority?: TaskPriority;
+      category?: TaskCategory;
+      recurrence?: TaskRecurrence;
+    }
+  ) => Promise<void> | void;
+  onUpdateProjectTask: (id: string, updates: Partial<Task>) => void;
+  onDeleteProjectTask: (id: string) => Task | undefined;
+  onRestoreProjectTask: (task: Task) => void;
+  onToggleProjectTask: (id: string) => void;
 }
 
 export const TaskManager: React.FC<TaskManagerProps> = ({
@@ -73,6 +110,19 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
   onRestoreTask,
   onRestoreTasks,
   onToggleTask,
+  user,
+  onSignInWithGoogle,
+  projects,
+  projectTasks,
+  activeSectionTab,
+  onChangeSectionTab,
+  onCreateProject,
+  onInviteProjectMember,
+  onAddProjectTask,
+  onUpdateProjectTask,
+  onDeleteProjectTask,
+  onRestoreProjectTask,
+  onToggleProjectTask,
 }) => {
   const [todayISO, setTodayISO] = useState<string>(() =>
     formatJalaliDateISO(getTodayJalali())
@@ -83,14 +133,50 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
     [today]
   );
 
+  const activeProject = useMemo(
+    () => (activeSectionTab === 'daily' ? null : projects.find((p) => p.id === activeSectionTab) || null),
+    [activeSectionTab, projects]
+  );
+
+  // Fall back to 'daily' if the active project is no longer present (e.g. after sign-out)
+  useEffect(() => {
+    if (activeSectionTab !== 'daily' && !projects.some((p) => p.id === activeSectionTab)) {
+      onChangeSectionTab('daily');
+    }
+  }, [activeSectionTab, projects, onChangeSectionTab]);
+
+  const isProjectManager = activeProject ? activeProject.role === 'manager' : true;
+  const canCreateTask = !activeProject || isProjectManager;
+
+  const sourceTasks = useMemo(
+    () =>
+      activeProject
+        ? projectTasks.filter((t) => t.projectId === activeProject.id)
+        : tasks,
+    [activeProject, projectTasks, tasks]
+  );
+
+  const displayedProgress = useMemo(() => {
+    if (!activeProject) return todayProgress;
+    const projectTodayTasks = sourceTasks.filter((t) => t.dueDate === todayISO);
+    if (projectTodayTasks.length === 0) return 0;
+    const completedCount = projectTodayTasks.filter((t) => t.completed).length;
+    return Math.round((completedCount / projectTodayTasks.length) * 100);
+  }, [activeProject, todayProgress, sourceTasks, todayISO]);
+
   const yesterdayPendingTasks = useMemo(
-    () => tasks.filter((t) => t.dueDate === yesterdayISO && !t.completed),
-    [tasks, yesterdayISO]
+    () => sourceTasks.filter((t) => t.dueDate === yesterdayISO && !t.completed),
+    [sourceTasks, yesterdayISO]
   );
 
   const handleMoveYesterdayTasksToToday = () => {
+    if (!canCreateTask) return;
     yesterdayPendingTasks.forEach((task) => {
-      onUpdateTask(task.id, { dueDate: todayISO });
+      if (activeProject) {
+        onUpdateProjectTask(task.id, { dueDate: todayISO });
+      } else {
+        onUpdateTask(task.id, { dueDate: todayISO });
+      }
     });
   };
 
@@ -149,9 +235,6 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
     }
   }, [activeDateTab, viewMonth.year, viewMonth.month]);
 
-  // Main section tab: 'daily' | 'team' (team is currently disabled)
-  const [activeSectionTab, setActiveSectionTab] = useState<'daily' | 'team'>('daily');
-
   // Status sub-filter: 'all' | 'pending' | 'completed'
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'completed'>('all');
   const [filterCategory, setFilterCategory] = useState<string>('all');
@@ -161,6 +244,8 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [habitToDelete, setHabitToDelete] = useState<Task | null>(null);
+  const [isProjectModalOpen, setIsProjectModalOpen] = useState(false);
+  const [managingProject, setManagingProject] = useState<Project | null>(null);
 
   // Undo Snackbar
   const [lastDeletedItems, setLastDeletedItems] = useState<{
@@ -270,13 +355,14 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
 
   // Delete with Habit Confirmation & Undo Snackbar
   const handleDelete = (id: string) => {
-    const target = tasks.find((t) => t.id === id);
-    if (target && target.recurrence && target.recurrence !== 'none') {
+    if (!canCreateTask) return;
+    const target = sourceTasks.find((t) => t.id === id);
+    if (!activeProject && target && target.recurrence && target.recurrence !== 'none') {
       setHabitToDelete(target);
       return;
     }
 
-    const deleted = onDeleteTask(id);
+    const deleted = activeProject ? onDeleteProjectTask(id) : onDeleteTask(id);
     if (deleted) {
       showUndoSnackbar([deleted], `کار «${deleted.title}» حذف شد.`);
     }
@@ -304,7 +390,12 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
   const handleUndo = () => {
     if (lastDeletedItems) {
       if (lastDeletedItems.tasks.length === 1) {
-        onRestoreTask(lastDeletedItems.tasks[0]);
+        const taskToRestore = lastDeletedItems.tasks[0];
+        if (taskToRestore.projectId) {
+          onRestoreProjectTask(taskToRestore);
+        } else {
+          onRestoreTask(taskToRestore);
+        }
       } else {
         onRestoreTasks(lastDeletedItems.tasks);
       }
@@ -317,11 +408,13 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
   };
 
   const handleOpenNewModal = () => {
+    if (!canCreateTask) return;
     setEditingTask(null);
     setIsModalOpen(true);
   };
 
   const handleEdit = (task: Task) => {
+    if (!canCreateTask) return;
     setEditingTask(task);
     setIsModalOpen(true);
   };
@@ -335,6 +428,16 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
     category: TaskCategory;
     recurrence: TaskRecurrence;
   }) => {
+    if (activeProject) {
+      if (!isProjectManager) return;
+      if (editingTask) {
+        onUpdateProjectTask(editingTask.id, data);
+      } else {
+        onAddProjectTask(activeProject.id, data);
+      }
+      return;
+    }
+
     if (editingTask) {
       onUpdateTask(editingTask.id, data);
     } else {
@@ -342,11 +445,19 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
     }
   };
 
+  const handleToggle = (id: string) => {
+    if (activeProject) {
+      onToggleProjectTask(id);
+    } else {
+      onToggleTask(id);
+    }
+  };
+
   // Filter & Sort Tasks:
   // - Completed tasks automatically sink to the bottom
   // - Uncompleted tasks sorted by scheduled execution time ascending
   const filteredTasks = useMemo(() => {
-    const list = tasks.filter((task) => {
+    const list = sourceTasks.filter((task) => {
       if (activeDateTab !== 'all' && task.dueDate !== activeDateTab) {
         return false;
       }
@@ -392,7 +503,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
       return b.createdAt - a.createdAt;
     });
   }, [
-    tasks,
+    sourceTasks,
     activeDateTab,
     statusFilter,
     filterCategory,
@@ -415,66 +526,115 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
 
   return (
     <div className="w-full bg-m3-surface-container rounded-3xl p-5 md:p-6 border border-m3-outline-variant/30 shadow-sm flex flex-col gap-5 relative">
-      {/* SECTION 1: Top Header (Tabs & Progress Bar & Add Button) */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-m3-outline-variant/20">
-        <div
-          role="tablist"
-          aria-label="بخش‌های مدیریت کارها"
-          className="inline-flex items-center gap-1 bg-m3-surface-container-high p-1 rounded-2xl border border-m3-outline-variant/20 self-start sm:self-auto"
-        >
+      {/* SECTION 1: Top Header (Daily & Project Tabs + Add Project + Progress & Add Task) */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-m3-outline-variant/20">
+        <div className="flex items-center flex-wrap gap-2">
+          <div
+            role="tablist"
+            aria-label="بخش‌های مدیریت کارها"
+            className="inline-flex items-center flex-wrap gap-1 bg-m3-surface-container-high p-1 rounded-2xl border border-m3-outline-variant/20"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeSectionTab === 'daily'}
+              onClick={() => onChangeSectionTab('daily')}
+              className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs md:text-sm font-bold transition-all ${
+                activeSectionTab === 'daily'
+                  ? 'bg-m3-surface-container-lowest text-m3-primary shadow-sm'
+                  : 'text-m3-on-surface-variant hover:text-m3-on-surface'
+              }`}
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              <span>کارهای روزانه</span>
+            </button>
+
+            {projects.map((project) => {
+              const isSelected = activeSectionTab === project.id;
+              return (
+                <button
+                  key={project.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  onClick={() => onChangeSectionTab(project.id)}
+                  className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs md:text-sm font-bold transition-all ${
+                    isSelected
+                      ? 'bg-m3-surface-container-lowest text-m3-primary shadow-sm'
+                      : 'text-m3-on-surface-variant hover:text-m3-on-surface'
+                  }`}
+                >
+                  <FolderKanban className="w-4 h-4" />
+                  <span className="max-w-[140px] truncate">{project.name}</span>
+                  {project.role === 'manager' && (
+                    <Crown
+                      className="w-3.5 h-3.5 text-amber-500 flex-shrink-0"
+                      aria-label="مدیر پروژه"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Add Project Button (styled like New Task button) */}
           <button
             type="button"
-            role="tab"
-            aria-selected={activeSectionTab === 'daily'}
-            onClick={() => setActiveSectionTab('daily')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs md:text-sm font-bold transition-all ${
-              activeSectionTab === 'daily'
-                ? 'bg-m3-surface-container-lowest text-m3-primary shadow-sm'
-                : 'text-m3-on-surface-variant hover:text-m3-on-surface'
-            }`}
+            onClick={() => {
+              setManagingProject(null);
+              setIsProjectModalOpen(true);
+            }}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-full bg-m3-primary text-m3-on-primary hover:opacity-90 active:scale-95 text-xs font-bold transition-all shadow-sm flex-shrink-0"
+            title="ایجاد پروژه تیمی جدید"
           >
-            <CheckCircle2 className="w-4 h-4" />
-            <span>کارهای روزانه</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={false}
-            disabled
-            aria-disabled="true"
-            title="به‌زودی"
-            className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs md:text-sm font-bold text-m3-on-surface-variant/45 cursor-not-allowed select-none"
-          >
-            <Users className="w-4 h-4" />
-            <span>کارهای تیمی</span>
+            <Plus className="w-4 h-4 stroke-[3]" />
+            <span>افزودن پروژه</span>
           </button>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 flex-wrap">
           {/* M3 Linear Progress Bar for Today */}
-          <div className="flex items-center gap-2.5 w-36 sm:w-44">
+          <div className="flex items-center gap-2.5 w-32 sm:w-40">
             <div className="w-full bg-m3-surface-container-highest rounded-full h-2.5 overflow-hidden">
               <div
                 className="bg-m3-primary h-2.5 rounded-full transition-all duration-500 ease-out"
-                style={{ width: `${todayProgress}%` }}
+                style={{ width: `${displayedProgress}%` }}
               />
             </div>
             <span className="text-xs font-bold text-m3-primary flex-shrink-0 min-w-[28px] text-left">
-              {toPersianDigits(todayProgress)}٪
+              {toPersianDigits(displayedProgress)}٪
             </span>
           </div>
 
-          {/* Prominent Add Task Popup Button */}
-          <button
-            onClick={handleOpenNewModal}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-full bg-m3-primary text-m3-on-primary hover:opacity-90 active:scale-95 text-xs font-bold transition-all shadow-sm flex-shrink-0"
-            title="افزودن تسک جدید (پاپ‌آپ)"
-          >
-            <Plus className="w-4 h-4 stroke-[3]" />
-            <span>تسک جدید</span>
-          </button>
+          {/* Active Project Members Button */}
+          {activeProject && (
+            <button
+              type="button"
+              onClick={() => {
+                setManagingProject(activeProject);
+                setIsProjectModalOpen(true);
+              }}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-full bg-m3-surface-container-high hover:bg-m3-surface-container-highest text-m3-on-surface border border-m3-outline-variant/30 text-xs font-bold transition-all flex-shrink-0"
+              title="مشاهده و مدیریت اعضای پروژه"
+            >
+              <Users className="w-4 h-4 text-m3-primary" />
+              <span>{toPersianDigits(activeProject.members.length)}</span>
+            </button>
+          )}
 
-          {/* Excel Export Button (Icon-only with duotone export icon, Placed AFTER New Task button) */}
+          {/* Prominent Add Task Popup Button (on project tabs, only project managers can add tasks) */}
+          {canCreateTask && (
+            <button
+              onClick={handleOpenNewModal}
+              className="flex items-center gap-2 px-4 py-2.5 rounded-full bg-m3-primary text-m3-on-primary hover:opacity-90 active:scale-95 text-xs font-bold transition-all shadow-sm flex-shrink-0"
+              title="افزودن تسک جدید (پاپ‌آپ)"
+            >
+              <Plus className="w-4 h-4 stroke-[3]" />
+              <span>تسک جدید</span>
+            </button>
+          )}
+
+          {/* Excel Export Button */}
           <button
             type="button"
             onClick={() => setIsExportModalOpen(true)}
@@ -695,7 +855,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
       </div>
 
       {/* Yesterday Incomplete Tasks Notification */}
-      {activeDateTab === todayISO && yesterdayPendingTasks.length > 0 && (
+      {canCreateTask && activeDateTab === todayISO && yesterdayPendingTasks.length > 0 && (
         <div className="mb-3 flex items-center justify-between gap-3 flex-wrap px-3.5 py-2.5 rounded-2xl bg-amber-500/10 border border-amber-500/25 text-m3-on-surface animate-fadeIn">
           <div className="flex items-center gap-2 text-xs font-medium">
             <History className="w-4 h-4 text-amber-600 dark:text-amber-400 flex-shrink-0" />
@@ -725,7 +885,8 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
               key={task.id}
               task={task}
               categories={categories}
-              onToggle={onToggleTask}
+              canManage={canCreateTask}
+              onToggle={handleToggle}
               onDelete={handleDelete}
               onEdit={handleEdit}
             />
@@ -739,15 +900,21 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
               هیچ کاری در این بخش وجود ندارد!
             </p>
             <p className="text-xs mt-1 text-m3-on-surface-variant">
-              برای افزودن کار روزانه جدید، دکمه «تسک جدید» در بالا را بزنید.
+              {canCreateTask
+                ? activeProject
+                  ? `برای افزودن تسک جدید به پروژه «${activeProject.name}»، دکمه «تسک جدید» در بالا را بزنید.`
+                  : 'برای افزودن کار روزانه جدید، دکمه «تسک جدید» در بالا را بزنید.'
+                : 'فقط مدیر پروژه می‌تواند تسک جدید برای این پروژه ثبت کند.'}
             </p>
-            <button
-              onClick={handleOpenNewModal}
-              className="mt-3 text-xs font-bold text-m3-primary hover:underline flex items-center gap-1"
-            >
-              <Plus className="w-4 h-4" />
-              <span>افزودن اولین کار</span>
-            </button>
+            {canCreateTask && (
+              <button
+                onClick={handleOpenNewModal}
+                className="mt-3 text-xs font-bold text-m3-primary hover:underline flex items-center gap-1"
+              >
+                <Plus className="w-4 h-4" />
+                <span>افزودن اولین کار</span>
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -787,7 +954,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
       <TaskExportModal
         isOpen={isExportModalOpen}
         onClose={() => setIsExportModalOpen(false)}
-        tasks={tasks}
+        tasks={sourceTasks}
       />
 
       {/* Modal for Habit Delete Scope Confirmation */}
@@ -796,6 +963,27 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
         onClose={() => setHabitToDelete(null)}
         onDeleteSingle={handleConfirmDeleteSingleHabit}
         onDeleteAll={handleConfirmDeleteAllHabit}
+      />
+
+      {/* Modal for Creating / Managing Team Project */}
+      <ProjectModal
+        isOpen={isProjectModalOpen}
+        onClose={() => {
+          setIsProjectModalOpen(false);
+          setManagingProject(null);
+        }}
+        user={user}
+        onSignInWithGoogle={onSignInWithGoogle}
+        existingProject={
+          managingProject
+            ? projects.find((p) => p.id === managingProject.id) || managingProject
+            : null
+        }
+        onCreateProject={onCreateProject}
+        onInviteMember={onInviteProjectMember}
+        onProjectCreated={(created) => {
+          onChangeSectionTab(created.id);
+        }}
       />
     </div>
   );
