@@ -1,8 +1,8 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Plus,
-  Search,
   CheckCircle2,
+  Users,
   Layers,
   Inbox,
   ChevronRight,
@@ -65,8 +65,6 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
   selectedDate,
   onSelectDate,
   todayProgress,
-  todayCompletedCount,
-  todayTotalCount,
   is24Hour = false,
   onAddTask,
   onUpdateTask,
@@ -151,10 +149,11 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
     }
   }, [activeDateTab, viewMonth.year, viewMonth.month]);
 
+  // Main section tab: 'daily' | 'team' (team is currently disabled)
+  const [activeSectionTab, setActiveSectionTab] = useState<'daily' | 'team'>('daily');
+
   // Status sub-filter: 'all' | 'pending' | 'completed'
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'completed'>('all');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [filterPriority, setFilterPriority] = useState<string>('all');
   const [filterCategory, setFilterCategory] = useState<string>('all');
 
   // Modal State
@@ -355,15 +354,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
       if (statusFilter === 'pending' && task.completed) return false;
       if (statusFilter === 'completed' && !task.completed) return false;
 
-      if (filterPriority !== 'all' && task.priority !== filterPriority) return false;
       if (filterCategory !== 'all' && task.category !== filterCategory) return false;
-
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        const matchTitle = task.title.toLowerCase().includes(q);
-        const matchDesc = task.description?.toLowerCase().includes(q);
-        if (!matchTitle && !matchDesc) return false;
-      }
 
       return true;
     });
@@ -404,9 +395,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
     tasks,
     activeDateTab,
     statusFilter,
-    filterPriority,
     filterCategory,
-    searchQuery,
   ]);
 
   // Current active date title
@@ -426,20 +415,39 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
 
   return (
     <div className="w-full bg-m3-surface-container rounded-3xl p-5 md:p-6 border border-m3-outline-variant/30 shadow-sm flex flex-col gap-5 relative">
-      {/* SECTION 1: Top Header (Progress Bar & Title & Add Button) */}
+      {/* SECTION 1: Top Header (Tabs & Progress Bar & Add Button) */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-m3-outline-variant/20">
-        <div>
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-6 h-6 text-m3-primary" />
-            <h2 className="text-lg md:text-xl font-bold text-m3-on-surface">
-              مدیریت کارهای روزانه
-            </h2>
-          </div>
-          <p className="text-xs text-m3-on-surface-variant mt-0.5">
-            {todayTotalCount > 0
-              ? `${toPersianDigits(todayCompletedCount)} از ${toPersianDigits(todayTotalCount)} کار امروز تکمیل شده است`
-              : 'کارهای امروز خود را برنامه‌ریزی کنید'}
-          </p>
+        <div
+          role="tablist"
+          aria-label="بخش‌های مدیریت کارها"
+          className="inline-flex items-center gap-1 bg-m3-surface-container-high p-1 rounded-2xl border border-m3-outline-variant/20 self-start sm:self-auto"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeSectionTab === 'daily'}
+            onClick={() => setActiveSectionTab('daily')}
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs md:text-sm font-bold transition-all ${
+              activeSectionTab === 'daily'
+                ? 'bg-m3-surface-container-lowest text-m3-primary shadow-sm'
+                : 'text-m3-on-surface-variant hover:text-m3-on-surface'
+            }`}
+          >
+            <CheckCircle2 className="w-4 h-4" />
+            <span>کارهای روزانه</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={false}
+            disabled
+            aria-disabled="true"
+            title="به‌زودی"
+            className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs md:text-sm font-bold text-m3-on-surface-variant/45 cursor-not-allowed select-none"
+          >
+            <Users className="w-4 h-4" />
+            <span>کارهای تیمی</span>
+          </button>
         </div>
 
         <div className="flex items-center gap-3">
@@ -498,7 +506,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
             ariaLabel="انتخاب ماه"
             options={JALALI_MONTH_NAMES.map((monthName, idx) => ({
               value: String(idx + 1),
-              label: `${monthName} ${toPersianDigits(viewMonth.year)}`,
+              label: monthName,
             }))}
           />
 
@@ -669,30 +677,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center flex-wrap gap-2 w-full md:w-auto">
-          <div className="relative flex-1 min-w-[140px] sm:flex-none">
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="جستجو در تسک‌ها..."
-              className="w-full sm:w-48 pr-8 pl-3 py-1.5 rounded-xl bg-m3-surface-container-high border-none text-xs text-m3-on-surface placeholder-m3-on-surface-variant/70 focus:ring-1 focus:ring-m3-primary outline-none"
-            />
-            <Search className="w-3.5 h-3.5 text-m3-on-surface-variant absolute right-2.5 top-1/2 -translate-y-1/2" />
-          </div>
-
-          <M3Select
-            value={filterPriority}
-            onChange={setFilterPriority}
-            ariaLabel="فیلتر بر اساس اولویت"
-            options={[
-              { value: 'all', label: 'همه اولویت‌ها' },
-              { value: 'high', label: 'فقط فوری' },
-              { value: 'medium', label: 'متوسط' },
-              { value: 'low', label: 'عادی' },
-            ]}
-          />
-
+        <div className="flex items-center flex-wrap gap-2">
           <M3Select
             value={
               filterCategory === 'all' || categories.some((c) => c.id === filterCategory)
